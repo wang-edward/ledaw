@@ -43,5 +43,6 @@ Examples
 ```
 cargo embed --example uart_echo
 cargo embed --example midi_loopback
+cargo embed --example blink
 cargo joystick
 ```
