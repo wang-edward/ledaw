@@ -9349,12 +9349,6 @@
 		(path "/b35b89e6-6cc5-415e-b58e-9c6e3616bca5")
 		(sheetname "/")
 		(sheetfile "board.kicad_sch")
-		(units
-			(unit
-				(name "A")
-				(pins "1" "2" "3" "4" "5" "6" "7")
-			)
-		)
 		(attr smd dnp)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_rect
@@ -9427,11 +9421,11 @@
 				(justify left)
 			)
 		)
-		(fp_text user "VCC"
+		(fp_text user "DIN"
 			(at -19 -2.5 0)
 			(unlocked yes)
 			(layer "F.SilkS")
-			(uuid "592bf55e-0d4d-41eb-8dac-000d55d4acb5")
+			(uuid "2af9abdb-9ea5-4adb-a49d-66efe760e3e7")
 			(effects
 				(font
 					(size 1 1)
