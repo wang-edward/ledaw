@@ -64,7 +64,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip() {
+    fn identity() {
         let mut out = [0; MAX_WIRE];
         let wire = encode(&Message::State(State {}), &mut out);
         assert_eq!(decode_stream(wire), Some(Message::State(State {})));

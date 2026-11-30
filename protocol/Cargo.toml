@@ -8,5 +8,8 @@ license = "MIT"
 cobs = { version = "0.3", default-features = false }
 crc = "3"
 
+[features]
+hil = []
+
 [dev-dependencies]
 serialport = { version = "4", default-features = false }
