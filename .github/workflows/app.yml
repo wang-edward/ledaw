@@ -43,6 +43,15 @@ jobs:
 
       - run: ${{ matrix.check.command }}
 
+  hw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdrm-dev libgbm-dev libegl-dev libgles-dev
+
+      - run: cargo clippy -p ledaw --all-targets --features hw -- -D warnings
+
   fuzz:
     runs-on: ubuntu-latest
     container:

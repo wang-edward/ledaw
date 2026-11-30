@@ -1,10 +1,3 @@
-//! Desktop interface helpers (raylib). The hardware/OLED path from `interface.zig` is
-//! dropped; only the desktop render path remains (render to a 128x128 texture, then blit
-//! scaled to the window — done in `main.rs`).
-//!
-//! Feature-gated behind `ui`; needs the `raylib` crate + system GL/X11 libs. Not built or
-//! verified in the core workspace.
-
 use raylib::prelude::*;
 
 use crate::input::{Event, EventType, Key, Mods, POLL_KEYS};
@@ -119,6 +112,30 @@ pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
     }
     out
 }
+
+#[cfg(not(feature = "hw"))]
+pub struct Screen;
+
+#[cfg(not(feature = "hw"))]
+impl Screen {
+    pub fn open() -> Self {
+        Self
+    }
+
+    pub fn poll_events(&self, rl: &RaylibHandle) -> Vec<Event> {
+        poll_events(rl)
+    }
+
+    pub fn present(&mut self, _target: &RenderTexture2D) {}
+
+    pub fn should_close(&self, rl: &RaylibHandle) -> bool {
+        rl.window_should_close()
+    }
+}
+
+#[cfg(feature = "hw")]
+pub use crate::hw::Screen;
+
 pub fn measure_text(text: &str, font_size: i32) -> i32 {
     let c = std::ffi::CString::new(text).unwrap_or_default();
     unsafe { raylib::ffi::MeasureText(c.as_ptr(), font_size) }
