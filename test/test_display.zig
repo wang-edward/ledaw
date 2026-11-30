@@ -1,12 +1,11 @@
 // Waveshare 1.5" RGB OLED (SSD1351, 128x128) driver — CM4 + IO board, Linux user-space.
 //
-// Wiring (Waveshare 7-pin -> 40-pin header, BCM):
+// Wiring (ledaw board U101 -> CM4, BCM):
 //     VCC -> 3V3,  GND -> GND
-//     DIN -> GPIO10 (MOSI),  CLK -> GPIO11 (SCLK),  CS -> GPIO8 (CE0)
-//     DC  -> GPIO25,  RST -> GPIO27
+//     DIN -> GPIO10 (MOSI),  CLK -> GPIO11 (SCLK),  CS -> GPIO7 (CE0 via spi0-1cs,cs0_pin=7)
+//     DC  -> GPIO6,   RST -> GPIO5
 //
-// Build: zig build-exe oled.zig
-// Run:   sudo ./oled   (or add user to spi+gpio groups)
+// Run: zig run test/test_display.zig   (user needs spi+gpio groups, else sudo)
 
 const std = @import("std");
 const linux = std.os.linux;
@@ -15,8 +14,8 @@ const posix = std.posix;
 // ---- hardware config ----
 const SPI_DEV = "/dev/spidev0.0";
 const GPIO_CHIP = "/dev/gpiochip0";
-const DC_LINE: u32 = 25;
-const RST_LINE: u32 = 27;
+const DC_LINE: u32 = 6;
+const RST_LINE: u32 = 5;
 const SPI_HZ: u32 = 10_000_000;
 const SPI_MODE: u8 = 0b11; // mode 3, matches Waveshare config.py
 
