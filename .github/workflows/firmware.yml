@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'firmware/**'
+      - 'protocol/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/firmware.yml'
   pull_request:
     paths:
       - 'firmware/**'
+      - 'protocol/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/firmware.yml'
@@ -60,3 +62,13 @@ jobs:
           components: rustfmt
           target: thumbv8m.main-none-eabihf
       - run: cargo fmt -- --check
+  protocol:
+    name: protocol
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p protocol
