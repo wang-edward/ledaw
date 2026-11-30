@@ -1,4 +1,5 @@
 #!/bin/sh
+# Flash an ELF to the RP2350 over SWD on CM4 GPIO12/13 (JP101/JP102).
 set -e
 [ $# -eq 1 ] || { echo "usage: $0 <elf>" >&2; exit 1; }
 exec openocd \
