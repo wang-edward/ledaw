@@ -9,7 +9,7 @@ use raylib::prelude::*;
 use spidev::{SpiModeFlags, Spidev, SpidevOptions};
 
 use crate::input::Event;
-use crate::interface::WIDTH;
+use crate::interface::{HEIGHT, WIDTH};
 
 const DC: u32 = 6;
 const RST: u32 = 5;
@@ -81,18 +81,20 @@ impl Screen {
     }
 
     pub fn present(&mut self, target: &RenderTexture2D) {
-        let frame: Vec<u8> = target
-            .load_image()
-            .expect("read frame")
-            .get_image_data()
-            .chunks(WIDTH as usize)
-            .rev()
-            .flatten()
-            .flat_map(|c| {
-                (u16::from(c.r >> 3) << 11 | u16::from(c.g >> 2) << 5 | u16::from(c.b >> 3))
-                    .to_be_bytes()
-            })
-            .collect();
+        let mut pixels = [0u16; (WIDTH * HEIGHT) as usize];
+        unsafe {
+            ffi::rlEnableFramebuffer(target.id);
+            ffi::rlCopyFramebuffer(
+                0,
+                0,
+                WIDTH,
+                HEIGHT,
+                PixelFormat::PIXELFORMAT_UNCOMPRESSED_R5G6B5 as i32,
+                pixels.as_mut_ptr().cast(),
+            );
+            ffi::rlDisableFramebuffer();
+        }
+        let frame: Vec<u8> = pixels.iter().flat_map(|p| p.to_be_bytes()).collect();
         self.command(0x15, &[0x00, 0x7F]);
         self.command(0x75, &[0x00, 0x7F]);
         self.command(0x5C, &frame);
