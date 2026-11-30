@@ -1,9 +1,4 @@
 //! ledaw — Rust port of the Zig groovebox engine.
-//!
-//! The modules below are the portable, dependency-free DSP/data core and are
-//! compiled + tested here. The FFI/UI layers (interface, oled, plugin, project, main)
-//! live in their own files and depend on external crates (raylib, soundio, spidev/gpiod);
-//! see notes in those files.
 
 pub mod audio;
 pub mod audio_in;
