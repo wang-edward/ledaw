@@ -112,6 +112,7 @@ pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
     }
     out
 }
+
 #[cfg(not(feature = "hw"))]
 pub struct Screen;
 
@@ -126,7 +127,14 @@ impl Screen {
     }
 
     pub fn present(&mut self, _target: &RenderTexture2D) {}
+
+    pub fn should_close(&self, rl: &RaylibHandle) -> bool {
+        rl.window_should_close()
+    }
 }
+
+#[cfg(feature = "hw")]
+static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(feature = "hw")]
 pub struct Screen(crate::oled::Oled);
@@ -134,6 +142,8 @@ pub struct Screen(crate::oled::Oled);
 #[cfg(feature = "hw")]
 impl Screen {
     pub fn open() -> Self {
+        ctrlc::set_handler(|| STOP.store(true, std::sync::atomic::Ordering::Relaxed))
+            .expect("failed to set Ctrl-C handler");
         Self(crate::oled::Oled::new().expect("failed to open OLED"))
     }
 
@@ -146,6 +156,10 @@ impl Screen {
         self.0
             .show(&image.get_image_data())
             .expect("failed to draw OLED");
+    }
+
+    pub fn should_close(&self, rl: &RaylibHandle) -> bool {
+        rl.window_should_close() || STOP.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 

@@ -102,7 +102,7 @@ fn main() {
 
     let mut screen = Screen::open();
 
-    while !rl.window_should_close() {
+    while !screen.should_close(&rl) {
         for ev in screen.poll_events(&rl) {
             app.handle_event(ev);
         }

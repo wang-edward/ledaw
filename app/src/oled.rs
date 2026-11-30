@@ -95,3 +95,9 @@ impl Oled {
         Ok(())
     }
 }
+
+impl Drop for Oled {
+    fn drop(&mut self) {
+        let _ = self.command(0xAE, &[]);
+    }
+}
