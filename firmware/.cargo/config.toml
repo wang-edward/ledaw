@@ -28,6 +28,9 @@ target = "thumbv8m.main-none-eabihf"
 # Plain terminal output is needed for the joystick's ANSI redraw controls.
 joystick = ["run", "--example", "joystick", "--config", "target.thumbv8m.main-none-eabihf.runner = 'probe-rs run --chip RP235x --protocol swd --speed 20000 --log-format {s}'"]
 
+# On the Pi: build, then flash over SWD with openocd. `cargo pi --release --example link_echo`
+pi = ["run", "--config", "target.thumbv8m.main-none-eabihf.runner = './flash-from-pi.sh'"]
+
 [env]
 DEFMT_LOG = "debug"
 
