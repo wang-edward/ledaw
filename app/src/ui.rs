@@ -617,10 +617,10 @@ impl TrackUi {
                     d.draw_line(0, 64 + i * 32, 128, 64 + i * 32, Color::WHITE);
                 }
 
-                for i in 0..track.plugins.len() {
+                for (i, plugin) in track.plugins.iter().enumerate() {
                     let x = (i as i32 % 4) * 32 + 16;
                     let y = (i as i32 / 4) * 32 + 64 + 16;
-                    let kind = track.plugins[i].kind();
+                    let kind = plugin.kind();
                     if let Some(tex) = icons.get(kind) {
                         d.draw_texture(tex, x - 8, y - 8, Color::WHITE);
                     }

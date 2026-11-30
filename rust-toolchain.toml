@@ -1,0 +1,5 @@
+# Keep in sync with .github/docker/ci.Dockerfile and pi-gen stage2-leOS/02-dev-tools.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+targets = ["thumbv8m.main-none-eabihf"]
