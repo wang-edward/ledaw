@@ -134,34 +134,7 @@ impl Screen {
 }
 
 #[cfg(feature = "hw")]
-static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(feature = "hw")]
-pub struct Screen(crate::oled::Oled);
-
-#[cfg(feature = "hw")]
-impl Screen {
-    pub fn open() -> Self {
-        ctrlc::set_handler(|| STOP.store(true, std::sync::atomic::Ordering::Relaxed))
-            .expect("failed to set Ctrl-C handler");
-        Self(crate::oled::Oled::new().expect("failed to open OLED"))
-    }
-
-    pub fn poll_events(&self, _rl: &RaylibHandle) -> Vec<Event> {
-        Vec::new()
-    }
-
-    pub fn present(&mut self, target: &RenderTexture2D) {
-        let image = target.load_image().expect("failed to read frame");
-        self.0
-            .show(&image.get_image_data())
-            .expect("failed to draw OLED");
-    }
-
-    pub fn should_close(&self, rl: &RaylibHandle) -> bool {
-        rl.window_should_close() || STOP.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
+pub use crate::oled::Screen;
 
 pub fn measure_text(text: &str, font_size: i32) -> i32 {
     let c = std::ffi::CString::new(text).unwrap_or_default();

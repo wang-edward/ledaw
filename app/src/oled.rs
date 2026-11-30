@@ -1,13 +1,14 @@
-use std::error::Error;
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
 
 use gpiocdev::Request;
 use gpiocdev::line::Value;
-use raylib::prelude::Color;
+use raylib::prelude::*;
 use spidev::{SpiModeFlags, Spidev, SpidevOptions};
 
+use crate::input::Event;
 use crate::interface::WIDTH;
 
 const DC: u32 = 6;
@@ -37,41 +38,53 @@ const INIT: &[(u8, &[u8])] = &[
     (0xA6, &[]),
 ];
 
-pub struct Oled {
+static STOP: AtomicBool = AtomicBool::new(false);
+
+pub struct Screen {
     spi: Spidev,
     gpio: Request,
 }
 
-impl Oled {
-    pub fn new() -> Result<Self, Box<dyn Error>> {
-        let mut spi = Spidev::open("/dev/spidev0.0")?;
+impl Screen {
+    pub fn open() -> Self {
+        ctrlc::set_handler(|| STOP.store(true, Ordering::Relaxed)).expect("set Ctrl-C handler");
+        let mut spi = Spidev::open("/dev/spidev0.0").expect("open SPI");
         spi.configure(
             &SpidevOptions::new()
                 .max_speed_hz(10_000_000)
                 .mode(SpiModeFlags::SPI_MODE_3)
                 .build(),
-        )?;
+        )
+        .expect("configure SPI");
         let gpio = Request::builder()
             .on_chip("/dev/gpiochip0")
             .with_consumer("ssd1351")
             .with_lines(&[DC, RST])
             .as_output(Value::Active)
-            .request()?;
-        let mut oled = Self { spi, gpio };
+            .request()
+            .expect("open GPIO");
+        let mut screen = Self { spi, gpio };
         for value in [Value::Active, Value::Inactive, Value::Active] {
-            oled.gpio.set_value(RST, value)?;
+            screen.gpio.set_value(RST, value).expect("set RST");
             sleep(Duration::from_millis(100));
         }
         for (cmd, data) in INIT {
-            oled.command(*cmd, data)?;
+            screen.command(*cmd, data);
         }
         sleep(Duration::from_millis(100));
-        oled.command(0xAF, &[])?;
-        Ok(oled)
+        screen.command(0xAF, &[]);
+        screen
     }
 
-    pub fn show(&mut self, pixels: &[Color]) -> Result<(), Box<dyn Error>> {
-        let frame: Vec<u8> = pixels
+    pub fn poll_events(&self, _rl: &RaylibHandle) -> Vec<Event> {
+        Vec::new()
+    }
+
+    pub fn present(&mut self, target: &RenderTexture2D) {
+        let frame: Vec<u8> = target
+            .load_image()
+            .expect("read frame")
+            .get_image_data()
             .chunks(WIDTH as usize)
             .rev()
             .flatten()
@@ -80,24 +93,27 @@ impl Oled {
                     .to_be_bytes()
             })
             .collect();
-        self.command(0x15, &[0x00, 0x7F])?;
-        self.command(0x75, &[0x00, 0x7F])?;
-        self.command(0x5C, &frame)
+        self.command(0x15, &[0x00, 0x7F]);
+        self.command(0x75, &[0x00, 0x7F]);
+        self.command(0x5C, &frame);
     }
 
-    fn command(&mut self, cmd: u8, data: &[u8]) -> Result<(), Box<dyn Error>> {
-        self.gpio.set_value(DC, Value::Inactive)?;
-        self.spi.write_all(&[cmd])?;
-        self.gpio.set_value(DC, Value::Active)?;
+    pub fn should_close(&self, rl: &RaylibHandle) -> bool {
+        rl.window_should_close() || STOP.load(Ordering::Relaxed)
+    }
+
+    fn command(&mut self, cmd: u8, data: &[u8]) {
+        self.gpio.set_value(DC, Value::Inactive).expect("set DC");
+        self.spi.write_all(&[cmd]).expect("write SPI");
+        self.gpio.set_value(DC, Value::Active).expect("set DC");
         for chunk in data.chunks(4096) {
-            self.spi.write_all(chunk)?;
+            self.spi.write_all(chunk).expect("write SPI");
         }
-        Ok(())
     }
 }
 
-impl Drop for Oled {
+impl Drop for Screen {
     fn drop(&mut self) {
-        let _ = self.command(0xAE, &[]);
+        self.command(0xAE, &[]);
     }
 }
