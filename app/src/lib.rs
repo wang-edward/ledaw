@@ -9,11 +9,11 @@ pub mod audio;
 pub mod audio_in;
 pub mod audio_out;
 pub mod engine;
+#[cfg(feature = "hw")]
+pub mod hw;
 pub mod input;
 pub mod instrument;
 pub mod midi;
-#[cfg(feature = "hw")]
-pub mod oled;
 pub mod plugin;
 pub mod theme;
 

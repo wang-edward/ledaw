@@ -134,7 +134,7 @@ impl Screen {
 }
 
 #[cfg(feature = "hw")]
-pub use crate::oled::Screen;
+pub use crate::hw::Screen;
 
 pub fn measure_text(text: &str, font_size: i32) -> i32 {
     let c = std::ffi::CString::new(text).unwrap_or_default();
