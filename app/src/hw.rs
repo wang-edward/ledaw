@@ -82,6 +82,7 @@ impl Screen {
 
     pub fn present(&mut self, target: &RenderTexture2D) {
         let mut pixels = [0u16; (WIDTH * HEIGHT) as usize];
+        // TODO: use target.load_image() once raysan5/raylib#6459 is fixed
         unsafe {
             ffi::rlEnableFramebuffer(target.id);
             ffi::rlCopyFramebuffer(
