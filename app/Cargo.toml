@@ -4,6 +4,11 @@ version = "0.1.0"
 edition = "2024"
 default-run = "ledaw"
 
+[features]
+hw = ["raylib/drm", "raylib/opengl_es_20", "dep:spidev", "dep:gpiocdev"]
+
 [dependencies]
 cpal = "0.15"
-raylib = "5"
+raylib = "6"
+spidev = { version = "0.7", optional = true }
+gpiocdev = { version = "0.8", optional = true }

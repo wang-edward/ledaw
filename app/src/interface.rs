@@ -1,10 +1,3 @@
-//! Desktop interface helpers (raylib). The hardware/OLED path from `interface.zig` is
-//! dropped; only the desktop render path remains (render to a 128x128 texture, then blit
-//! scaled to the window — done in `main.rs`).
-//!
-//! Feature-gated behind `ui`; needs the `raylib` crate + system GL/X11 libs. Not built or
-//! verified in the core workspace.
-
 use raylib::prelude::*;
 
 use crate::input::{Event, EventType, Key, Mods, POLL_KEYS};
@@ -119,6 +112,43 @@ pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
     }
     out
 }
+#[cfg(not(feature = "hw"))]
+pub struct Screen;
+
+#[cfg(not(feature = "hw"))]
+impl Screen {
+    pub fn open() -> Self {
+        Self
+    }
+
+    pub fn poll_events(&self, rl: &RaylibHandle) -> Vec<Event> {
+        poll_events(rl)
+    }
+
+    pub fn present(&mut self, _target: &RenderTexture2D) {}
+}
+
+#[cfg(feature = "hw")]
+pub struct Screen(crate::oled::Oled);
+
+#[cfg(feature = "hw")]
+impl Screen {
+    pub fn open() -> Self {
+        Self(crate::oled::Oled::new().expect("failed to open OLED"))
+    }
+
+    pub fn poll_events(&self, _rl: &RaylibHandle) -> Vec<Event> {
+        Vec::new()
+    }
+
+    pub fn present(&mut self, target: &RenderTexture2D) {
+        let image = target.load_image().expect("failed to read frame");
+        self.0
+            .show(&image.get_image_data())
+            .expect("failed to draw OLED");
+    }
+}
+
 pub fn measure_text(text: &str, font_size: i32) -> i32 {
     let c = std::ffi::CString::new(text).unwrap_or_default();
     unsafe { raylib::ffi::MeasureText(c.as_ptr(), font_size) }

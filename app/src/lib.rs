@@ -12,6 +12,8 @@ pub mod engine;
 pub mod input;
 pub mod instrument;
 pub mod midi;
+#[cfg(feature = "hw")]
+pub mod oled;
 pub mod plugin;
 pub mod theme;
 

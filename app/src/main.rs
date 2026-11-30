@@ -16,7 +16,7 @@ fn main() {
     use ledaw::instrument::Instrument;
     use ledaw::instrument::juno::Juno;
     use ledaw::instrument::sampler::Sampler;
-    use ledaw::interface::{self, HEIGHT, WIDTH};
+    use ledaw::interface::{HEIGHT, Screen, WIDTH};
     use ledaw::midi::{Note, beats_to_frames};
     use ledaw::ui::{App, Icons};
 
@@ -100,8 +100,10 @@ fn main() {
     let icons = Icons::load(&mut rl, &thread);
     let mut app = App::new(engine.clone(), icons);
 
+    let mut screen = Screen::open();
+
     while !rl.window_should_close() {
-        for ev in interface::poll_events(&rl) {
+        for ev in screen.poll_events(&rl) {
             app.handle_event(ev);
         }
 
@@ -120,6 +122,8 @@ fn main() {
             td.clear_background(Color::BLACK);
             app.render(&mut td);
         }
+
+        screen.present(&target);
 
         // blit the texture, scaled to a centered square (Y flipped, like the Zig version)
         let src = Rectangle::new(
