@@ -1,0 +1,15 @@
+[package]
+name = "protocol"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+cobs = { version = "0.3", default-features = false }
+crc = "3"
+
+[features]
+hil = []
+
+[dev-dependencies]
+serialport = { version = "4", default-features = false }
