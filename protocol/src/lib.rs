@@ -4,6 +4,7 @@ const STATE: u8 = 1;
 const CRC: crc::Crc<u16> = crc::Crc::<u16>::new(&crc::CRC_16_IBM_3740);
 
 pub const BAUD: u32 = 115_200;
+// TODO postcard
 pub const MAX_WIRE: usize = cobs::max_encoding_length(1 + size_of::<State>() + 2) + 1;
 
 #[derive(Debug, Default, PartialEq)]
@@ -16,6 +17,7 @@ pub enum Message {
     State(State),
 }
 
+// TODO postcard
 pub fn encode<'a>(msg: &Message, out: &'a mut [u8; MAX_WIRE]) -> &'a [u8] {
     let Message::State(State { matrix }) = msg;
     let [[a0, a1], [b0, b1], [c0, c1]] = matrix.map(u16::to_le_bytes);
