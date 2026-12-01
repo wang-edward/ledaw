@@ -23,26 +23,30 @@ pub fn frames_to_beats(frames: Frame, tempo: f32, sample_rate: f32) -> f32 {
 pub fn key_to_midi(key: Key) -> Option<u8> {
     use Key::*;
     Some(match key {
-        // white keys (A–F row)
-        A => 48,          // C3
-        S => 50,          // D3
-        D => 52,          // E3
-        F => 53,          // F3
-        G => 55,          // G3
-        H => 57,          // A3
-        J => 59,          // B3
-        K => 60,          // C4
-        L => 62,          // D4
-        Semicolon => 64,  // E4
-        Apostrophe => 65, // F4
-        // black keys (W–P row)
-        W => 49, // C#3
-        E => 51, // D#3
-        T => 54, // F#3
-        Y => 56, // G#3
-        U => 58, // A#3
-        O => 61, // C#4
-        P => 63, // D#4
+        A => 48,
+        W => 49,
+        S => 50,
+        E => 51,
+        D => 52,
+        Z => 53,
+        R => 54,
+        X => 55,
+        Y => 56,
+        Space => 57,
+        G => 58,
+        V => 59,
+        B => 60,
+        M => 61,
+        N => 62,
+        U => 63,
+        H => 64,
+        J => 65,
+        I => 66,
+        K => 67,
+        O => 68,
+        L => 69,
+        P => 70,
+        Enter => 71,
         _ => return None,
     })
 }

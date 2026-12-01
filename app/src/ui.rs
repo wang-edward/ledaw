@@ -87,7 +87,6 @@ pub struct App {
     icons: Icons,
 
     mode: Mode,
-    note_offset: i16,
     active_notes: HashMap<Key, u8>,
     timeline: TimelineUi,
 }
@@ -166,7 +165,6 @@ impl App {
             engine,
             icons,
             mode: Mode::Normal,
-            note_offset: 0,
             active_notes: HashMap::new(),
             timeline: TimelineUi::new(tracks),
         }
@@ -175,12 +173,7 @@ impl App {
     pub fn handle_event(&mut self, ev: Event) {
         match self.mode {
             Mode::Insert => {
-                if let Some(base) = midi::key_to_midi(ev.key) {
-                    let raw = base as i16 + self.note_offset;
-                    if !(0..=127).contains(&raw) {
-                        return;
-                    }
-                    let note = raw as u8;
+                if let Some(note) = midi::key_to_midi(ev.key) {
                     let mut eng = self.engine.lock().unwrap();
                     match ev.ty {
                         EventType::KeyPress => {
@@ -196,19 +189,12 @@ impl App {
                     return;
                 }
 
-                if ev.ty == EventType::KeyPress {
-                    match ev.key {
-                        Key::Escape => {
-                            let mut eng = self.engine.lock().unwrap();
-                            for (_, note) in self.active_notes.drain() {
-                                eng.note_off(note);
-                            }
-                            self.mode = Mode::Normal;
-                        }
-                        Key::Z => self.note_offset = (self.note_offset - 12).max(-48),
-                        Key::X => self.note_offset = (self.note_offset + 12).min(48),
-                        _ => {}
+                if ev.ty == EventType::KeyPress && ev.key == Key::Escape {
+                    let mut eng = self.engine.lock().unwrap();
+                    for (_, note) in self.active_notes.drain() {
+                        eng.note_off(note);
                     }
+                    self.mode = Mode::Normal;
                 }
             }
             Mode::Normal => {
