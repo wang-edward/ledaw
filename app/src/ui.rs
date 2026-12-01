@@ -189,6 +189,7 @@ impl App {
                     return;
                 }
 
+                // TODO #139 octave down/up on shift/cmd
                 if ev.ty == EventType::KeyPress && ev.key == Key::Escape {
                     let mut eng = self.engine.lock().unwrap();
                     for (_, note) in self.active_notes.drain() {
@@ -330,6 +331,7 @@ impl TimelineUi {
                         self.tracks.push(track_ui);
                     }
                 }
+                // TODO #138 remap for pcb
                 (Key::Minus, _) if eng.track_count() > 1 => {
                     let at = eng.timeline.active_track;
                     if eng.remove_track(at) {
