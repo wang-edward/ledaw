@@ -7,7 +7,7 @@ use protocol::{Decoder, Message, State};
 
 #[test]
 fn firmware_sends_state() {
-    let port = serialport::new("/dev/ttyAMA4", 115_200)
+    let port = serialport::new("/dev/ttyAMA4", protocol::BAUD)
         .timeout(Duration::from_secs(1))
         .open()
         .unwrap();
@@ -15,5 +15,5 @@ fn firmware_sends_state() {
     let msg = BufReader::new(port)
         .bytes()
         .find_map(|b| decoder.push(b.unwrap()));
-    assert_eq!(msg, Some(Message::State(State {})));
+    assert_eq!(msg, Some(Message::State(State::default())));
 }

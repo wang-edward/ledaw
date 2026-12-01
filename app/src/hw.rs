@@ -1,14 +1,16 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
 
 use gpiocdev::Request;
 use gpiocdev::line::Value;
+use protocol::{Decoder, Message, State};
 use raylib::prelude::*;
+use serialport::SerialPort;
 use spidev::{SpiModeFlags, Spidev, SpidevOptions};
 
-use crate::input::Event;
+use crate::input::{Event, EventType, Key, Mods};
 use crate::interface::{HEIGHT, WIDTH};
 
 const DC: u32 = 6;
@@ -38,11 +40,68 @@ const INIT: &[(u8, &[u8])] = &[
     (0xA6, &[]),
 ];
 
+const KEYS: [[Option<Key>; 14]; 3] = {
+    use Key::*;
+    [
+        [
+            Some(Grave),
+            Some(One),
+            Some(Two),
+            Some(Three),
+            Some(Four),
+            Some(Five),
+            Some(Six),
+            Some(Seven),
+            Some(Eight),
+            Some(Nine),
+            Some(Zero),
+            Some(Semicolon),
+            Some(Period),
+            Some(Backspace),
+        ],
+        [
+            Some(LeftSuper),
+            Some(LeftShift),
+            Some(Escape),
+            Some(W),
+            Some(E),
+            Some(R),
+            Some(Y),
+            Some(G),
+            Some(M),
+            Some(U),
+            Some(I),
+            Some(O),
+            Some(P),
+            None,
+        ],
+        [
+            Some(A),
+            Some(S),
+            Some(D),
+            Some(Z),
+            Some(X),
+            Some(Space),
+            Some(V),
+            Some(B),
+            Some(N),
+            Some(H),
+            Some(J),
+            Some(K),
+            Some(L),
+            Some(Enter),
+        ],
+    ]
+};
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 pub struct Screen {
     spi: Spidev,
     gpio: Request,
+    uart: Box<dyn SerialPort>,
+    decoder: Decoder,
+    state: State,
 }
 
 impl Screen {
@@ -63,7 +122,17 @@ impl Screen {
             .as_output(Value::Active)
             .request()
             .expect("open GPIO");
-        let mut screen = Self { spi, gpio };
+        let uart = serialport::new("/dev/ttyAMA4", protocol::BAUD)
+            .timeout(Duration::ZERO)
+            .open()
+            .expect("open UART");
+        let mut screen = Self {
+            spi,
+            gpio,
+            uart,
+            decoder: Decoder::default(),
+            state: State::default(),
+        };
         for value in [Value::Active, Value::Inactive, Value::Active] {
             screen.gpio.set_value(RST, value).expect("set RST");
             sleep(Duration::from_millis(100));
@@ -76,8 +145,41 @@ impl Screen {
         screen
     }
 
-    pub fn poll_events(&self, _rl: &RaylibHandle) -> Vec<Event> {
-        Vec::new()
+    pub fn poll_events(&mut self, _rl: &RaylibHandle) -> Vec<Event> {
+        let mut bytes = vec![0; self.uart.bytes_to_read().expect("poll UART") as usize];
+        self.uart.read_exact(&mut bytes).expect("read UART");
+        let mut events = Vec::new();
+        for byte in bytes {
+            if let Some(Message::State(state)) = self.decoder.push(byte) {
+                let before = held(&self.state);
+                let after = held(&state);
+                let mods = match (
+                    after.contains(&Key::LeftShift),
+                    after.contains(&Key::LeftSuper),
+                ) {
+                    (false, false) => Mods::None,
+                    (true, false) => Mods::Shift,
+                    (false, true) => Mods::Meta,
+                    (true, true) => Mods::ShiftMeta,
+                };
+                for &key in after.iter().filter(|key| !before.contains(key)) {
+                    events.push(Event {
+                        ty: EventType::KeyPress,
+                        key,
+                        mods,
+                    });
+                }
+                for &key in before.iter().filter(|key| !after.contains(key)) {
+                    events.push(Event {
+                        ty: EventType::KeyRelease,
+                        key,
+                        mods,
+                    });
+                }
+                self.state = state;
+            }
+        }
+        events
     }
 
     pub fn present(&mut self, target: &RenderTexture2D) {
@@ -119,4 +221,47 @@ impl Drop for Screen {
     fn drop(&mut self) {
         self.command(0xAE, &[]);
     }
+}
+
+pub fn key_to_midi(key: Key) -> Option<u8> {
+    use Key::*;
+    Some(match key {
+        A => 48,
+        W => 49,
+        S => 50,
+        E => 51,
+        D => 52,
+        Z => 53,
+        R => 54,
+        X => 55,
+        Y => 56,
+        Space => 57,
+        G => 58,
+        V => 59,
+        B => 60,
+        M => 61,
+        N => 62,
+        U => 63,
+        H => 64,
+        J => 65,
+        I => 66,
+        K => 67,
+        O => 68,
+        L => 69,
+        P => 70,
+        Enter => 71,
+        _ => return None,
+    })
+}
+
+fn held(state: &State) -> Vec<Key> {
+    KEYS.iter()
+        .zip(state.matrix)
+        .flat_map(|(keys, row)| {
+            keys.iter()
+                .enumerate()
+                .filter(move |(column, _)| row & 1 << column != 0)
+                .filter_map(|(_, key)| *key)
+        })
+        .collect()
 }

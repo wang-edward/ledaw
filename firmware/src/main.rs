@@ -54,7 +54,7 @@ fn main() -> ! {
     let uart_pins = (pins.gpio0.into_function(), pins.gpio1.into_function());
     let uart = UartPeripheral::new(pac.UART0, uart_pins, &mut pac.RESETS)
         .enable(
-            UartConfig::new(115_200u32.Hz(), DataBits::Eight, None, StopBits::One),
+            UartConfig::new(protocol::BAUD.Hz(), DataBits::Eight, None, StopBits::One),
             clocks.peripheral_clock.freq(),
         )
         .unwrap();
@@ -114,7 +114,7 @@ fn main() -> ! {
 
         let mut buf = [0; protocol::MAX_WIRE];
         uart.write_full_blocking(protocol::encode(
-            &protocol::Message::State(protocol::State {}),
+            &protocol::Message::State(protocol::State { matrix: scan }),
             &mut buf,
         ));
 

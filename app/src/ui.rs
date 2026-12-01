@@ -17,7 +17,7 @@ use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, Trac
 use crate::input::{Event, EventType, Key, Mods};
 use crate::instrument::sampler::Sampler;
 use crate::instrument::{Instrument, InstrumentUi};
-use crate::interface::{HEIGHT, WIDTH, draw_text_centered};
+use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
 
 pub enum Action {
@@ -87,7 +87,6 @@ pub struct App {
     icons: Icons,
 
     mode: Mode,
-    note_offset: i16,
     active_notes: HashMap<Key, u8>,
     timeline: TimelineUi,
 }
@@ -166,7 +165,6 @@ impl App {
             engine,
             icons,
             mode: Mode::Normal,
-            note_offset: 0,
             active_notes: HashMap::new(),
             timeline: TimelineUi::new(tracks),
         }
@@ -175,12 +173,7 @@ impl App {
     pub fn handle_event(&mut self, ev: Event) {
         match self.mode {
             Mode::Insert => {
-                if let Some(base) = midi::key_to_midi(ev.key) {
-                    let raw = base as i16 + self.note_offset;
-                    if !(0..=127).contains(&raw) {
-                        return;
-                    }
-                    let note = raw as u8;
+                if let Some(note) = interface::key_to_midi(ev.key) {
                     let mut eng = self.engine.lock().unwrap();
                     match ev.ty {
                         EventType::KeyPress => {
@@ -196,19 +189,13 @@ impl App {
                     return;
                 }
 
-                if ev.ty == EventType::KeyPress {
-                    match ev.key {
-                        Key::Escape => {
-                            let mut eng = self.engine.lock().unwrap();
-                            for (_, note) in self.active_notes.drain() {
-                                eng.note_off(note);
-                            }
-                            self.mode = Mode::Normal;
-                        }
-                        Key::Z => self.note_offset = (self.note_offset - 12).max(-48),
-                        Key::X => self.note_offset = (self.note_offset + 12).min(48),
-                        _ => {}
+                // TODO #139 octave down/up on shift/cmd
+                if ev.ty == EventType::KeyPress && ev.key == Key::Escape {
+                    let mut eng = self.engine.lock().unwrap();
+                    for (_, note) in self.active_notes.drain() {
+                        eng.note_off(note);
                     }
+                    self.mode = Mode::Normal;
                 }
             }
             Mode::Normal => {
@@ -344,6 +331,7 @@ impl TimelineUi {
                         self.tracks.push(track_ui);
                     }
                 }
+                // TODO #138 remap for pcb
                 (Key::Minus, _) if eng.track_count() > 1 => {
                     let at = eng.timeline.active_track;
                     if eng.remove_track(at) {

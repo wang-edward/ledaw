@@ -133,8 +133,36 @@ impl Screen {
     }
 }
 
+#[cfg(not(feature = "hw"))]
+pub fn key_to_midi(key: Key) -> Option<u8> {
+    use Key::*;
+    Some(match key {
+        // white keys
+        A => 48,          // C3
+        S => 50,          // D3
+        D => 52,          // E3
+        F => 53,          // F3
+        G => 55,          // G3
+        H => 57,          // A3
+        J => 59,          // B3
+        K => 60,          // C4
+        L => 62,          // D4
+        Semicolon => 64,  // E4
+        Apostrophe => 65, // F4
+        // black keys
+        W => 49, // C#3
+        E => 51, // D#3
+        T => 54, // F#3
+        Y => 56, // G#3
+        U => 58, // A#3
+        O => 61, // C#4
+        P => 63, // D#4
+        _ => return None,
+    })
+}
+
 #[cfg(feature = "hw")]
-pub use crate::hw::Screen;
+pub use crate::hw::{Screen, key_to_midi};
 
 pub fn measure_text(text: &str, font_size: i32) -> i32 {
     let c = std::ffi::CString::new(text).unwrap_or_default();
