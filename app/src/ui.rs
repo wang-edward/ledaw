@@ -17,7 +17,7 @@ use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, Trac
 use crate::input::{Event, EventType, Key, Mods};
 use crate::instrument::sampler::Sampler;
 use crate::instrument::{Instrument, InstrumentUi};
-use crate::interface::{HEIGHT, WIDTH, draw_text_centered};
+use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
 
 pub enum Action {
@@ -173,7 +173,7 @@ impl App {
     pub fn handle_event(&mut self, ev: Event) {
         match self.mode {
             Mode::Insert => {
-                if let Some(note) = midi::key_to_midi(ev.key) {
+                if let Some(note) = interface::key_to_midi(ev.key) {
                     let mut eng = self.engine.lock().unwrap();
                     match ev.ty {
                         EventType::KeyPress => {
