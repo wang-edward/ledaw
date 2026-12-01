@@ -1,11 +1,13 @@
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::Duration;
 
 use gpiocdev::Request;
 use gpiocdev::line::Value;
+use protocol::{Decoder, Message, State};
 use raylib::prelude::*;
+use serialport::SerialPort;
 use spidev::{SpiModeFlags, Spidev, SpidevOptions};
 
 use crate::input::Event;
@@ -38,11 +40,26 @@ const INIT: &[(u8, &[u8])] = &[
     (0xA6, &[]),
 ];
 
+const KEYS: [[&str; 14]; 3] = [
+    [
+        "`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ":", ".", "DEL",
+    ],
+    [
+        "CMD", "SHFT", "ESC", "w", "e", "r", "y", "g", "m", "u", "i", "o", "p", "",
+    ],
+    [
+        "a", "s", "d", "z", "x", "SPC", "v", "b", "n", "h", "j", "k", "l", "ENT",
+    ],
+];
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 pub struct Screen {
     spi: Spidev,
     gpio: Request,
+    uart: Box<dyn SerialPort>,
+    decoder: Decoder,
+    state: State,
 }
 
 impl Screen {
@@ -63,7 +80,17 @@ impl Screen {
             .as_output(Value::Active)
             .request()
             .expect("open GPIO");
-        let mut screen = Self { spi, gpio };
+        let uart = serialport::new("/dev/ttyAMA4", protocol::BAUD)
+            .timeout(Duration::ZERO)
+            .open()
+            .expect("open UART");
+        let mut screen = Self {
+            spi,
+            gpio,
+            uart,
+            decoder: Decoder::default(),
+            state: State::default(),
+        };
         for value in [Value::Active, Value::Inactive, Value::Active] {
             screen.gpio.set_value(RST, value).expect("set RST");
             sleep(Duration::from_millis(100));
@@ -76,7 +103,27 @@ impl Screen {
         screen
     }
 
-    pub fn poll_events(&self, _rl: &RaylibHandle) -> Vec<Event> {
+    pub fn poll_events(&mut self, _rl: &RaylibHandle) -> Vec<Event> {
+        let mut bytes = vec![0; self.uart.bytes_to_read().expect("poll UART") as usize];
+        self.uart.read_exact(&mut bytes).expect("read UART");
+        for byte in bytes {
+            if let Some(Message::State(state)) = self.decoder.push(byte)
+                && state != self.state
+            {
+                let down: Vec<&str> = KEYS
+                    .iter()
+                    .zip(state.matrix)
+                    .flat_map(|(keys, row)| {
+                        keys.iter()
+                            .enumerate()
+                            .filter(move |(column, _)| row & 1 << column != 0)
+                            .map(|(_, key)| *key)
+                    })
+                    .collect();
+                println!("{down:?}");
+                self.state = state;
+            }
+        }
         Vec::new()
     }
 
