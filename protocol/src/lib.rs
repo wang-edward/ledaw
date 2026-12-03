@@ -1,29 +1,31 @@
 #![no_std]
 
-const STATE: u8 = 1;
+use postcard::experimental::max_size::MaxSize;
+use serde::{Deserialize, Serialize};
+
 const CRC: crc::Crc<u16> = crc::Crc::<u16>::new(&crc::CRC_16_IBM_3740);
 
 pub const BAUD: u32 = 115_200;
-// TODO #136 postcard
-pub const MAX_WIRE: usize = cobs::max_encoding_length(1 + size_of::<State>() + 2) + 1;
+// Wire: COBS(postcard(Message) followed by little-endian CRC-16), then 0.
+const MAX_BODY: usize = Message::POSTCARD_MAX_SIZE + 2;
+pub const MAX_WIRE: usize = cobs::max_encoding_length(MAX_BODY) + 1;
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize, MaxSize)]
 pub struct State {
     pub matrix: [u16; 3],
 }
 
-#[derive(Debug, PartialEq)]
+/// Postcard uses the variant index on the wire.
+#[derive(Debug, PartialEq, Serialize, Deserialize, MaxSize)]
 pub enum Message {
     State(State),
 }
 
-// TODO #136 postcard
 pub fn encode<'a>(msg: &Message, out: &'a mut [u8; MAX_WIRE]) -> &'a [u8] {
-    let Message::State(State { matrix }) = msg;
-    let [[a0, a1], [b0, b1], [c0, c1]] = matrix.map(u16::to_le_bytes);
-    let body = [STATE, a0, a1, b0, b1, c0, c1];
-    let [lo, hi] = CRC.checksum(&body).to_le_bytes();
-    let n = cobs::encode(&[STATE, a0, a1, b0, b1, c0, c1, lo, hi], out);
+    let mut body = [0; MAX_BODY];
+    let packet = postcard::ser_flavors::crc::to_slice_u16(msg, &mut body, CRC.digest())
+        .expect("buffer sized for Message and CRC");
+    let n = cobs::encode(packet, out);
     out[n] = 0;
     &out[..=n]
 }
@@ -37,7 +39,14 @@ pub struct Decoder {
 impl Decoder {
     pub fn push(&mut self, byte: u8) -> Option<Message> {
         match byte {
-            0 => decode(&mut self.buf[..core::mem::take(&mut self.len)]),
+            0 => {
+                let len = core::mem::take(&mut self.len);
+                // A full buffer has no room for the delimiter. Discard the entire frame.
+                if len == MAX_WIRE {
+                    return None;
+                }
+                decode(&mut self.buf[..len])
+            }
             _ => {
                 if let Some(slot) = self.buf.get_mut(self.len) {
                     *slot = byte;
@@ -49,23 +58,11 @@ impl Decoder {
     }
 }
 
-// TODO #136 postcard
 fn decode(buf: &mut [u8]) -> Option<Message> {
     let n = cobs::decode_in_place(buf).ok()?;
-    match buf[..n] {
-        [STATE, a0, a1, b0, b1, c0, c1, lo, hi]
-            if CRC.checksum(&[STATE, a0, a1, b0, b1, c0, c1]).to_le_bytes() == [lo, hi] =>
-        {
-            Some(Message::State(State {
-                matrix: [
-                    u16::from_le_bytes([a0, a1]),
-                    u16::from_le_bytes([b0, b1]),
-                    u16::from_le_bytes([c0, c1]),
-                ],
-            }))
-        }
-        _ => None,
-    }
+    let (msg, rest) =
+        postcard::de_flavors::crc::take_from_bytes_u16(&buf[..n], CRC.digest()).ok()?;
+    rest.is_empty().then_some(msg)
 }
 
 #[cfg(test)]
@@ -88,6 +85,32 @@ mod tests {
         let mut out = [0; MAX_WIRE];
         let wire = encode(&message(), &mut out);
         assert_eq!(decode_stream(wire), Some(message()));
+    }
+
+    #[test]
+    fn state_wire_format() {
+        let mut out = [0; MAX_WIRE];
+        let wire = encode(&message(), &mut out);
+        assert_eq!(wire, [1, 9, 1, 0x80, 0x80, 2, 0xb4, 0x24, 0xc9, 0x93, 0]);
+    }
+
+    #[test]
+    fn largest_state_fits() {
+        let msg = Message::State(State {
+            matrix: [u16::MAX; 3],
+        });
+        let mut out = [0; MAX_WIRE];
+        let wire = encode(&msg, &mut out);
+        assert_eq!(decode_stream(wire), Some(msg));
+    }
+
+    #[test]
+    fn rejects_old_state_and_trailing_payload() {
+        // The second fixture adds a byte after a valid idle packet and its CRC.
+        let old = [3, 1, 1, 1, 6, 0x80, 0x34, 0x12, 0x77, 0xcc, 0];
+        let trailing = [1, 1, 1, 1, 4, 0xc0, 0x84, 0xab, 0];
+        assert_eq!(decode_stream(&old), None);
+        assert_eq!(decode_stream(&trailing), None);
     }
 
     #[test]
