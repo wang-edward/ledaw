@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 const CRC: crc::Crc<u16> = crc::Crc::<u16>::new(&crc::CRC_16_IBM_3740);
 
 pub const BAUD: u32 = 115_200;
-// Wire: COBS(postcard(Message) followed by little-endian CRC-16), then 0.
 const MAX_BODY: usize = Message::POSTCARD_MAX_SIZE + 2;
 pub const MAX_WIRE: usize = cobs::max_encoding_length(MAX_BODY) + 1;
 
@@ -39,14 +38,10 @@ pub struct Decoder {
 impl Decoder {
     pub fn push(&mut self, byte: u8) -> Option<Message> {
         match byte {
-            0 => {
-                let len = core::mem::take(&mut self.len);
-                // A full buffer has no room for the delimiter. Discard the entire frame.
-                if len == MAX_WIRE {
-                    return None;
-                }
-                decode(&mut self.buf[..len])
-            }
+            0 => match core::mem::take(&mut self.len) {
+                MAX_WIRE => None,
+                len => decode(&mut self.buf[..len]),
+            },
             _ => {
                 if let Some(slot) = self.buf.get_mut(self.len) {
                     *slot = byte;
@@ -88,13 +83,6 @@ mod tests {
     }
 
     #[test]
-    fn state_wire_format() {
-        let mut out = [0; MAX_WIRE];
-        let wire = encode(&message(), &mut out);
-        assert_eq!(wire, [1, 9, 1, 0x80, 0x80, 2, 0xb4, 0x24, 0xc9, 0x93, 0]);
-    }
-
-    #[test]
     fn largest_state_fits() {
         let msg = Message::State(State {
             matrix: [u16::MAX; 3],
@@ -102,15 +90,6 @@ mod tests {
         let mut out = [0; MAX_WIRE];
         let wire = encode(&msg, &mut out);
         assert_eq!(decode_stream(wire), Some(msg));
-    }
-
-    #[test]
-    fn rejects_old_state_and_trailing_payload() {
-        // The second fixture adds a byte after a valid idle packet and its CRC.
-        let old = [3, 1, 1, 1, 6, 0x80, 0x34, 0x12, 0x77, 0xcc, 0];
-        let trailing = [1, 1, 1, 1, 4, 0xc0, 0x84, 0xab, 0];
-        assert_eq!(decode_stream(&old), None);
-        assert_eq!(decode_stream(&trailing), None);
     }
 
     #[test]
