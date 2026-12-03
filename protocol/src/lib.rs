@@ -14,7 +14,6 @@ pub struct State {
     pub matrix: [u16; 3],
 }
 
-/// Postcard uses the variant index on the wire.
 #[derive(Debug, PartialEq, Serialize, Deserialize, MaxSize)]
 pub enum Message {
     State(State),
@@ -39,7 +38,7 @@ impl Decoder {
     pub fn push(&mut self, byte: u8) -> Option<Message> {
         match byte {
             0 => match core::mem::take(&mut self.len) {
-                MAX_WIRE => None,
+                MAX_WIRE => None, // message overran buffer
                 len => decode(&mut self.buf[..len]),
             },
             _ => {
