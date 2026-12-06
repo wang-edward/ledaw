@@ -159,6 +159,16 @@ impl Screen {
                 self.state = Some(state);
             }
         }
+        for event in &events {
+            if let Input::Key(Event {
+                ty,
+                key: key @ (Key::F9 | Key::F10 | Key::F11 | Key::F12),
+                ..
+            }) = event
+            {
+                println!("{key:?} {ty:?}");
+            }
+        }
         events
     }
 
