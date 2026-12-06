@@ -61,10 +61,10 @@ fn main() {
         });
     let mut rng = Rng(seed);
 
-    const NUM_EVENTS: usize = 100_000;
-    println!("fuzz: seed={seed}, sending {NUM_EVENTS} random events...");
+    const NUM_INPUTS: usize = 100_000;
+    println!("fuzz: seed={seed}, sending {NUM_INPUTS} random inputs...");
 
-    for _ in 0..NUM_EVENTS {
+    for _ in 0..NUM_INPUTS {
         let key = POLL_KEYS[rng.below(POLL_KEYS.len() as u64) as usize];
         let mods = match (rng.coin(), rng.coin()) {
             (false, false) => Mods::None,
@@ -99,5 +99,5 @@ fn main() {
         }
     }
 
-    println!("fuzz: completed {NUM_EVENTS} events without crash");
+    println!("fuzz: completed {NUM_INPUTS} inputs without crash");
 }

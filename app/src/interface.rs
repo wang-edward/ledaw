@@ -80,7 +80,7 @@ pub fn rl_key(k: Key) -> KeyboardKey {
 }
 
 /// Collect this frame's key presses then releases (mirrors `interface.nextEvent`'s order).
-pub fn poll_events(rl: &RaylibHandle) -> Vec<Input> {
+pub fn poll_inputs(rl: &RaylibHandle) -> Vec<Input> {
     use raylib::consts::KeyboardKey::*;
     let mut out = Vec::new();
     let mods = match (
@@ -128,8 +128,8 @@ impl Screen {
         Self
     }
 
-    pub fn poll_events(&self, rl: &RaylibHandle) -> Vec<Input> {
-        poll_events(rl)
+    pub fn poll_inputs(&self, rl: &RaylibHandle) -> Vec<Input> {
+        poll_inputs(rl)
     }
 
     pub fn present(&mut self, _target: &RenderTexture2D) {}
