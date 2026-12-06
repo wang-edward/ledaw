@@ -6,7 +6,7 @@ pub mod sampler;
 use raylib::prelude::*;
 
 use crate::audio::{Context, Sample};
-use crate::input::Event;
+use crate::input::Input;
 use crate::ui::Action;
 use juno::{Juno, JunoUi};
 use sampler::{Sampler, SamplerUi};
@@ -84,21 +84,21 @@ impl InstrumentUi {
         )
     }
 
-    pub fn handle_event(&mut self, instrument: &mut Instrument, event: Event) -> Action {
+    pub fn handle_event(&mut self, instrument: &mut Instrument, input: Input) -> Action {
         match self {
             Self::Juno(ui) => {
                 let Instrument::Juno(instrument) = instrument else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
-                ui.handle_event(instrument, event)
+                ui.handle_event(instrument, input)
             }
             Self::Sampler(ui) => {
                 let Instrument::Sampler(instrument) = instrument else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
-                ui.handle_event(instrument, event)
+                ui.handle_event(instrument, input)
             }
         }
     }

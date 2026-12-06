@@ -3,7 +3,7 @@
 use raylib::prelude::*;
 
 use crate::audio::{Adsr, AdsrStage, Context, Lpf, Osc, OscKind, Sample};
-use crate::input::{Event, Key};
+use crate::input::{Input, Key};
 use crate::ui::Action;
 
 const SYNTH_TUNING: f32 = 440.0;
@@ -132,9 +132,12 @@ impl JunoUi {
         Self
     }
 
-    pub fn handle_event(&mut self, _juno: &mut Juno, event: Event) -> Action {
-        match event.key {
-            Key::Backspace => Action::GoBack,
+    pub fn handle_event(&mut self, _juno: &mut Juno, input: Input) -> Action {
+        match input {
+            Input::Press {
+                key: Key::Backspace,
+                ..
+            } => Action::GoBack,
             _ => Action::None,
         }
     }

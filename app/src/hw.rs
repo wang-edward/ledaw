@@ -10,7 +10,7 @@ use raylib::prelude::*;
 use serialport::SerialPort;
 use spidev::{SpiModeFlags, Spidev, SpidevOptions};
 
-use crate::input::{Event, EventType, Key, Mods};
+use crate::input::{Input, Key, Mods};
 use crate::interface::{HEIGHT, WIDTH};
 
 const DC: u32 = 6;
@@ -145,7 +145,7 @@ impl Screen {
         screen
     }
 
-    pub fn poll_events(&mut self, _rl: &RaylibHandle) -> Vec<Event> {
+    pub fn poll_events(&mut self, _rl: &RaylibHandle) -> Vec<Input> {
         let mut bytes = vec![0; self.uart.bytes_to_read().expect("poll UART") as usize];
         self.uart.read_exact(&mut bytes).expect("read UART");
         let mut events = Vec::new();
@@ -163,18 +163,10 @@ impl Screen {
                     (true, true) => Mods::ShiftMeta,
                 };
                 for &key in after.iter().filter(|key| !before.contains(key)) {
-                    events.push(Event {
-                        ty: EventType::KeyPress,
-                        key,
-                        mods,
-                    });
+                    events.push(Input::Press { key, mods });
                 }
                 for &key in before.iter().filter(|key| !after.contains(key)) {
-                    events.push(Event {
-                        ty: EventType::KeyRelease,
-                        key,
-                        mods,
-                    });
+                    events.push(Input::Release { key, mods });
                 }
                 self.state = state;
             }

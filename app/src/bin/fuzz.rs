@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use raylib::prelude::*;
 
 use ledaw::engine::{Engine, Track, TrackSource};
-use ledaw::input::{Event, EventType, Mods, POLL_KEYS};
+use ledaw::input::{Input, Mods, POLL_KEYS};
 use ledaw::instrument::Instrument;
 use ledaw::instrument::sampler::Sampler;
 use ledaw::interface::{HEIGHT, WIDTH};
@@ -66,21 +66,20 @@ fn main() {
 
     for _ in 0..NUM_EVENTS {
         let key = POLL_KEYS[rng.below(POLL_KEYS.len() as u64) as usize];
-        let ev = Event {
-            ty: if rng.coin() {
-                EventType::KeyPress
-            } else {
-                EventType::KeyRelease
-            },
-            key,
-            mods: match (rng.coin(), rng.coin()) {
-                (false, false) => Mods::None,
-                (true, false) => Mods::Shift,
-                (false, true) => Mods::Meta,
-                (true, true) => Mods::ShiftMeta,
-            },
+        let mods = match (rng.coin(), rng.coin()) {
+            (false, false) => Mods::None,
+            (true, false) => Mods::Shift,
+            (false, true) => Mods::Meta,
+            (true, true) => Mods::ShiftMeta,
         };
-        app.handle_event(ev);
+        app.handle_event(match rng.below(3) {
+            0 => Input::Press { key, mods },
+            1 => Input::Release { key, mods },
+            _ => Input::Turn {
+                knob: rng.below(4) as usize,
+                delta: if rng.coin() { -1 } else { 1 },
+            },
+        });
 
         // occasionally skip playhead forward (0.1–1.0 beats)
         if rng.below(100) == 0 {

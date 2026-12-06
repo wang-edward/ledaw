@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use raylib::prelude::*;
 
 use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, TrackSource, create};
-use crate::input::{Event, EventType, Key, Mods};
+use crate::input::{Input, Key, Mods};
 use crate::instrument::sampler::Sampler;
 use crate::instrument::{Instrument, InstrumentUi};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
@@ -176,44 +176,32 @@ impl App {
         }
     }
 
-    pub fn handle_event(&mut self, ev: Event) {
-        match self.mode {
-            Mode::Insert => {
-                if let Some(note) = interface::key_to_midi(ev.key) {
-                    let mut eng = self.engine.lock().unwrap();
-                    match ev.ty {
-                        EventType::KeyPress => {
-                            self.active_notes.insert(ev.key, note);
-                            eng.note_on(note);
-                        }
-                        EventType::KeyRelease => {
-                            if let Some(held) = self.active_notes.remove(&ev.key) {
-                                eng.note_off(held);
-                            }
-                        }
-                    }
-                    return;
+    pub fn handle_event(&mut self, input: Input) {
+        let mut eng = self.engine.lock().unwrap();
+        match (self.mode, input) {
+            (Mode::Insert, Input::Press { key, .. }) => match interface::key_to_midi(key) {
+                Some(note) => {
+                    self.active_notes.insert(key, note);
+                    eng.note_on(note);
                 }
-
                 // TODO #139 octave down/up on shift/cmd
-                if ev.ty == EventType::KeyPress && ev.key == Key::Escape {
-                    let mut eng = self.engine.lock().unwrap();
+                None if key == Key::Escape => {
                     for (_, note) in self.active_notes.drain() {
                         eng.note_off(note);
                     }
                     self.mode = Mode::Normal;
                 }
+                None => {}
+            },
+            (Mode::Insert, Input::Release { key, .. }) => {
+                if let Some(held) = self.active_notes.remove(&key) {
+                    eng.note_off(held);
+                }
             }
-            Mode::Normal => {
-                if ev.ty != EventType::KeyPress {
-                    return;
-                }
-                if ev.key == Key::I {
-                    self.mode = Mode::Insert;
-                    return;
-                }
-                let mut eng = self.engine.lock().unwrap();
-                self.timeline.handle_event(ev, &mut eng);
+            (Mode::Normal, Input::Press { key: Key::I, .. }) => self.mode = Mode::Insert,
+            (Mode::Normal, Input::Release { .. }) => {}
+            (Mode::Normal, Input::Press { .. }) | (_, Input::Turn { .. }) => {
+                self.timeline.handle_event(input, &mut eng);
             }
         }
     }
@@ -273,9 +261,9 @@ impl TimelineUi {
         self.cursor_focus();
     }
 
-    fn handle_event(&mut self, ev: Event, eng: &mut Engine) {
-        match self.screen {
-            TimelineScreen::Overview => match (ev.key, ev.mods) {
+    fn handle_event(&mut self, input: Input, eng: &mut Engine) {
+        match (self.screen, input) {
+            (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
                 (Key::E, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::H, _) if !eng.playing && !eng.recording => {
@@ -348,17 +336,22 @@ impl TimelineUi {
                 (Key::LeftBracket, _) => self.frame.radius = (self.frame.radius * 2.0).min(128.0),
                 _ => {}
             },
-            TimelineScreen::MidiEditor => {
-                if ev.key == Key::Backspace {
-                    self.screen = TimelineScreen::Overview;
-                }
+            (
+                TimelineScreen::MidiEditor,
+                Input::Press {
+                    key: Key::Backspace,
+                    ..
+                },
+            ) => {
+                self.screen = TimelineScreen::Overview;
             }
-            TimelineScreen::Track => {
+            (TimelineScreen::Track, _) => {
                 let at = eng.timeline.active_track;
-                if self.tracks[at].handle_event(ev, eng, at) {
+                if self.tracks[at].handle_event(input, eng, at) {
                     self.screen = TimelineScreen::Overview;
                 }
             }
+            _ => {}
         }
     }
 
@@ -532,13 +525,13 @@ impl TrackUi {
         }
     }
 
-    fn handle_event(&mut self, ev: Event, eng: &mut Engine, track_idx: usize) -> bool {
+    fn handle_event(&mut self, input: Input, eng: &mut Engine, track_idx: usize) -> bool {
         debug_assert!(self.source.matches(&eng.track(track_idx).source));
         debug_assert_eq!(self.plugins.len(), eng.track(track_idx).plugins.len());
-        match self.screen {
-            TrackScreen::Overview => {
+        match (self.screen, input) {
+            (TrackScreen::Overview, Input::Press { key, .. }) => {
                 let plugin_count = eng.track(track_idx).plugins.len();
-                match ev.key {
+                match key {
                     Key::Backspace => return true,
                     Key::A => self.screen = TrackScreen::PluginSelector,
                     Key::S => self.screen = TrackScreen::Instrument,
@@ -550,7 +543,7 @@ impl TrackUi {
                     _ => {}
                 }
             }
-            TrackScreen::Plugin => {
+            (TrackScreen::Plugin, _) => {
                 if self.plugins.get(self.active_plugin).is_none() {
                     return false;
                 }
@@ -561,11 +554,11 @@ impl TrackUi {
                 let Some(ui) = self.plugins.get_mut(self.active_plugin) else {
                     return false;
                 };
-                if let Action::GoBack = ui.handle_event(plugin, ev) {
+                if let Action::GoBack = ui.handle_event(plugin, input) {
                     self.screen = TrackScreen::Overview;
                 }
             }
-            TrackScreen::PluginSelector => match ev.key {
+            (TrackScreen::PluginSelector, Input::Press { key, .. }) => match key {
                 Key::Backspace => self.screen = TrackScreen::Overview,
                 Key::K if self.selector_index > 0 => self.selector_index -= 1,
                 Key::J if self.selector_index + 1 < PLUGIN_LIST.len() => {
@@ -580,17 +573,18 @@ impl TrackUi {
                 }
                 _ => {}
             },
-            TrackScreen::Instrument => {
+            (TrackScreen::Instrument, _) => {
                 let (TrackSourceUi::Instrument(ui), TrackSource::Instrument { instrument, .. }) =
                     (&mut self.source, &mut eng.track_mut(track_idx).source)
                 else {
                     self.screen = TrackScreen::Overview;
                     return false;
                 };
-                if let Action::GoBack = ui.handle_event(instrument, ev) {
+                if let Action::GoBack = ui.handle_event(instrument, input) {
                     self.screen = TrackScreen::Overview;
                 }
             }
+            _ => {}
         }
         false
     }

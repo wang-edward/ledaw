@@ -147,12 +147,6 @@ pub const POLL_KEYS: [Key; 66] = {
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EventType {
-    KeyPress,
-    KeyRelease,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mods {
     None,
     Shift,
@@ -161,8 +155,8 @@ pub enum Mods {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Event {
-    pub ty: EventType,
-    pub key: Key,
-    pub mods: Mods,
+pub enum Input {
+    Press { key: Key, mods: Mods },
+    Release { key: Key, mods: Mods },
+    Turn { knob: usize, delta: i16 },
 }

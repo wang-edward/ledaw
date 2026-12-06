@@ -1,7 +1,7 @@
 use raylib::prelude::*;
 
 use crate::audio::{Context, Delay, Sample};
-use crate::input::{Event, Key};
+use crate::input::{Input, Key};
 use crate::interface::draw_text_centered;
 use crate::theme::{COLOR1, COLOR2, COLOR3};
 
@@ -40,15 +40,19 @@ impl DelayPluginUi {
         }
     }
 
-    pub(super) fn handle_event(&mut self, plugin: &mut DelayPlugin, event: Event) -> Action {
-        match event.key {
-            Key::Backspace => return Action::GoBack,
-            Key::One => nudge(&mut plugin.dsp.delay_time, -0.1),
-            Key::Two => nudge(&mut plugin.dsp.delay_time, 0.1),
-            Key::Three => nudge(&mut plugin.dsp.feedback, -0.1),
-            Key::Four => nudge(&mut plugin.dsp.feedback, 0.1),
-            Key::Five => nudge(&mut plugin.dsp.mix, -0.1),
-            Key::Six => nudge(&mut plugin.dsp.mix, 0.1),
+    pub(super) fn handle_event(&mut self, plugin: &mut DelayPlugin, input: Input) -> Action {
+        match input {
+            Input::Press {
+                key: Key::Backspace,
+                ..
+            } => return Action::GoBack,
+            Input::Turn { knob: 0, delta } => {
+                nudge(&mut plugin.dsp.delay_time, 0.1 * f32::from(delta))
+            }
+            Input::Turn { knob: 1, delta } => {
+                nudge(&mut plugin.dsp.feedback, 0.1 * f32::from(delta))
+            }
+            Input::Turn { knob: 2, delta } => nudge(&mut plugin.dsp.mix, 0.1 * f32::from(delta)),
             _ => {}
         }
         Action::None

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use raylib::prelude::*;
 
 use crate::audio::{AudioBuffer, Context, Sample};
-use crate::input::{Event, Key};
+use crate::input::{Input, Key};
 use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
@@ -122,14 +122,14 @@ impl SamplerUi {
         }
     }
 
-    pub fn handle_event(&mut self, sampler: &mut Sampler, event: Event) -> Action {
-        match self.screen {
-            SamplerScreen::Overview => match event.key {
+    pub fn handle_event(&mut self, sampler: &mut Sampler, input: Input) -> Action {
+        match (&self.screen, input) {
+            (SamplerScreen::Overview, Input::Press { key, .. }) => match key {
                 Key::Backspace => return Action::GoBack,
                 Key::R => self.screen = SamplerScreen::Picker,
                 _ => {}
             },
-            SamplerScreen::Picker => match event.key {
+            (SamplerScreen::Picker, Input::Press { key, .. }) => match key {
                 Key::Backspace => self.screen = SamplerScreen::Overview,
                 Key::K => self.selector_index = self.selector_index.saturating_sub(1),
                 Key::J if self.selector_index + 1 < self.files.len() => {
@@ -144,6 +144,7 @@ impl SamplerUi {
                 }
                 _ => {}
             },
+            _ => {}
         }
         Action::None
     }
