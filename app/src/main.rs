@@ -103,8 +103,8 @@ fn main() {
     let mut screen = Screen::open();
 
     while !screen.should_close(&rl) {
-        for ev in screen.poll_events(&rl) {
-            app.handle_event(ev);
+        for input in screen.poll_inputs(&rl) {
+            app.handle_input(input);
         }
 
         let screen_w = rl.get_screen_width();

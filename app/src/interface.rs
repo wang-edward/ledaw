@@ -1,6 +1,6 @@
 use raylib::prelude::*;
 
-use crate::input::{Event, EventType, Key, Mods, POLL_KEYS};
+use crate::input::{Input, Key, Mods, POLL_KEYS};
 
 pub const WIDTH: i32 = 128;
 pub const HEIGHT: i32 = 128;
@@ -80,7 +80,7 @@ pub fn rl_key(k: Key) -> KeyboardKey {
 }
 
 /// Collect this frame's key presses then releases (mirrors `interface.nextEvent`'s order).
-pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
+pub fn poll_inputs(rl: &RaylibHandle) -> Vec<Input> {
     use raylib::consts::KeyboardKey::*;
     let mut out = Vec::new();
     let mods = match (
@@ -94,20 +94,26 @@ pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
     };
     for &k in POLL_KEYS.iter() {
         if rl.is_key_pressed(rl_key(k)) {
-            out.push(Event {
-                ty: EventType::KeyPress,
-                key: k,
-                mods,
-            });
+            out.push(Input::Press { key: k, mods });
+        }
+    }
+    for (key, knob, delta) in [
+        (KEY_F1, 0, -1),
+        (KEY_F2, 0, 1),
+        (KEY_F3, 1, -1),
+        (KEY_F4, 1, 1),
+        (KEY_F5, 2, -1),
+        (KEY_F6, 2, 1),
+        (KEY_F7, 3, -1),
+        (KEY_F8, 3, 1),
+    ] {
+        if rl.is_key_pressed(key) {
+            out.push(Input::Turn { knob, delta });
         }
     }
     for &k in POLL_KEYS.iter() {
         if rl.is_key_released(rl_key(k)) {
-            out.push(Event {
-                ty: EventType::KeyRelease,
-                key: k,
-                mods,
-            });
+            out.push(Input::Release { key: k, mods });
         }
     }
     out
@@ -122,8 +128,8 @@ impl Screen {
         Self
     }
 
-    pub fn poll_events(&self, rl: &RaylibHandle) -> Vec<Event> {
-        poll_events(rl)
+    pub fn poll_inputs(&self, rl: &RaylibHandle) -> Vec<Input> {
+        poll_inputs(rl)
     }
 
     pub fn present(&mut self, _target: &RenderTexture2D) {}
