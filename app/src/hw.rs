@@ -94,6 +94,8 @@ const KEYS: [[Option<Key>; 14]; 3] = {
     ]
 };
 
+const BUTTONS: [Key; 4] = [Key::F9, Key::F10, Key::F11, Key::F12];
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 pub struct Screen {
@@ -101,7 +103,7 @@ pub struct Screen {
     gpio: Request,
     uart: Box<dyn SerialPort>,
     decoder: Decoder,
-    state: State,
+    state: Option<State>,
 }
 
 impl Screen {
@@ -131,7 +133,7 @@ impl Screen {
             gpio,
             uart,
             decoder: Decoder::default(),
-            state: State::default(),
+            state: None,
         };
         for value in [Value::Active, Value::Inactive, Value::Active] {
             screen.gpio.set_value(RST, value).expect("set RST");
@@ -151,24 +153,34 @@ impl Screen {
         let mut inputs = Vec::new();
         for byte in bytes {
             if let Some(Message::State(state)) = self.decoder.push(byte) {
-                let before = held(&self.state);
-                let after = held(&state);
-                let mods = match (
-                    after.contains(&Key::LeftShift),
-                    after.contains(&Key::LeftSuper),
-                ) {
-                    (false, false) => Mods::None,
-                    (true, false) => Mods::Shift,
-                    (false, true) => Mods::Meta,
-                    (true, true) => Mods::ShiftMeta,
-                };
-                for &key in after.iter().filter(|key| !before.contains(key)) {
-                    inputs.push(Input::Press { key, mods });
+                if let Some(previous) = &self.state {
+                    let before = held(previous);
+                    let after = held(&state);
+                    let mods = match (
+                        after.contains(&Key::LeftShift),
+                        after.contains(&Key::LeftSuper),
+                    ) {
+                        (false, false) => Mods::None,
+                        (true, false) => Mods::Shift,
+                        (false, true) => Mods::Meta,
+                        (true, true) => Mods::ShiftMeta,
+                    };
+                    for &key in after.iter().filter(|key| !before.contains(key)) {
+                        inputs.push(Input::Press { key, mods });
+                    }
+                    for &key in before.iter().filter(|key| !after.contains(key)) {
+                        inputs.push(Input::Release { key, mods });
+                    }
+                    for (knob, (before, after)) in
+                        previous.encoders.iter().zip(&state.encoders).enumerate()
+                    {
+                        let delta = after.count.wrapping_sub(before.count);
+                        if delta != 0 {
+                            inputs.push(Input::Turn { knob, delta });
+                        }
+                    }
                 }
-                for &key in before.iter().filter(|key| !after.contains(key)) {
-                    inputs.push(Input::Release { key, mods });
-                }
-                self.state = state;
+                self.state = Some(state);
             }
         }
         inputs
@@ -255,5 +267,12 @@ fn held(state: &State) -> Vec<Key> {
                 .filter(move |(column, _)| row & 1 << column != 0)
                 .filter_map(|(_, key)| *key)
         })
+        .chain(
+            BUTTONS
+                .iter()
+                .zip(&state.encoders)
+                .filter(|(_, encoder)| encoder.pressed)
+                .map(|(&button, _)| button),
+        )
         .collect()
 }

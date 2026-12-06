@@ -20,6 +20,8 @@ use rp235x_hal::{Clock, pac};
 #[used]
 pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
 
+const STEP: [i32; 16] = [0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0];
+
 #[entry]
 fn main() -> ! {
     info!("Program start");
@@ -85,9 +87,42 @@ fn main() -> ! {
         pins.gpio20.into_pull_down_input().into_dyn_pin(),
         pins.gpio19.into_pull_down_input().into_dyn_pin(),
     ];
+    let mut knobs = [
+        (
+            pins.gpio35.into_floating_input().into_dyn_pin(),
+            pins.gpio36.into_floating_input().into_dyn_pin(),
+            pins.gpio33.into_pull_up_input().into_dyn_pin(),
+        ),
+        (
+            pins.gpio37.into_floating_input().into_dyn_pin(),
+            pins.gpio38.into_floating_input().into_dyn_pin(),
+            pins.gpio34.into_pull_up_input().into_dyn_pin(),
+        ),
+        (
+            pins.gpio6.into_floating_input().into_dyn_pin(),
+            pins.gpio7.into_floating_input().into_dyn_pin(),
+            pins.gpio11.into_pull_up_input().into_dyn_pin(),
+        ),
+        (
+            pins.gpio8.into_floating_input().into_dyn_pin(),
+            pins.gpio9.into_floating_input().into_dyn_pin(),
+            pins.gpio12.into_pull_up_input().into_dyn_pin(),
+        ),
+    ];
+    let mut quadrature = [(0, 0i32); 4];
     let mut previous = [u16::MAX; 3];
 
     loop {
+        for _ in 0..50 {
+            for ((a, b, _), (ab, steps)) in knobs.iter_mut().zip(&mut quadrature) {
+                let now =
+                    usize::from(a.is_high().unwrap()) << 1 | usize::from(b.is_high().unwrap());
+                *steps += STEP[*ab << 2 | now];
+                *ab = now;
+            }
+            delay.delay_us(100);
+        }
+
         let mut scan = [0u16; 3];
 
         for (row_index, row) in rows.iter_mut().enumerate() {
@@ -114,11 +149,15 @@ fn main() -> ! {
 
         let mut buf = [0; protocol::MAX_WIRE];
         uart.write_full_blocking(protocol::encode(
-            &protocol::Message::State(protocol::State { matrix: scan }),
+            &protocol::Message::State(protocol::State {
+                matrix: scan,
+                encoders: core::array::from_fn(|i| protocol::Encoder {
+                    count: (quadrature[i].1 + 2).div_euclid(4) as i16,
+                    pressed: knobs[i].2.is_low().unwrap(),
+                }),
+            }),
             &mut buf,
         ));
-
-        delay.delay_ms(1);
     }
 }
 
