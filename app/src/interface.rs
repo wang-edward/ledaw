@@ -97,17 +97,18 @@ pub fn poll_events(rl: &RaylibHandle) -> Vec<Input> {
             out.push(Input::Press { key: k, mods });
         }
     }
-    let knobs = [
-        (KEY_F1, KEY_F2),
-        (KEY_F3, KEY_F4),
-        (KEY_F5, KEY_F6),
-        (KEY_F7, KEY_F8),
-    ];
-    for (knob, (left, right)) in knobs.into_iter().enumerate() {
-        for (key, delta) in [(left, -1), (right, 1)] {
-            if rl.is_key_pressed(key) {
-                out.push(Input::Turn { knob, delta });
-            }
+    for (key, knob, delta) in [
+        (KEY_F1, 0, -1),
+        (KEY_F2, 0, 1),
+        (KEY_F3, 1, -1),
+        (KEY_F4, 1, 1),
+        (KEY_F5, 2, -1),
+        (KEY_F6, 2, 1),
+        (KEY_F7, 3, -1),
+        (KEY_F8, 3, 1),
+    ] {
+        if rl.is_key_pressed(key) {
+            out.push(Input::Turn { knob, delta });
         }
     }
     for &k in POLL_KEYS.iter() {
