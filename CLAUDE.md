@@ -10,6 +10,9 @@ When the existing abstraction is wrong, fix it rather than fitting into it.
 - Split that into two PRs: the refactor first, then the feature.
 Explain the plan before doing big changes. Don't rush.
 
+Don't add infrastructure for features that don't exist yet.
+File an issue about it and then ship it in the PR that uses it
+
 # Implementation
 When you make a change to the pi setup, you must replicate that in external/pi-gen
 It's okay to merge even if gigafuzz hasn't passed yet. That's more of a nightly test
