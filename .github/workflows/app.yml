@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'app/**'
+      - 'protocol/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/app.yml'
   pull_request:
     paths:
       - 'app/**'
+      - 'protocol/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/app.yml'

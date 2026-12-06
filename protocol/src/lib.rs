@@ -1,29 +1,29 @@
 #![no_std]
 
-const STATE: u8 = 1;
+use postcard::experimental::max_size::MaxSize;
+use serde::{Deserialize, Serialize};
+
 const CRC: crc::Crc<u16> = crc::Crc::<u16>::new(&crc::CRC_16_IBM_3740);
 
 pub const BAUD: u32 = 115_200;
-// TODO #136 postcard
-pub const MAX_WIRE: usize = cobs::max_encoding_length(1 + size_of::<State>() + 2) + 1;
+const MAX_BODY: usize = Message::POSTCARD_MAX_SIZE + 2;
+pub const MAX_WIRE: usize = cobs::max_encoding_length(MAX_BODY) + 1;
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize, MaxSize)]
 pub struct State {
     pub matrix: [u16; 3],
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Serialize, Deserialize, MaxSize)]
 pub enum Message {
     State(State),
 }
 
-// TODO #136 postcard
 pub fn encode<'a>(msg: &Message, out: &'a mut [u8; MAX_WIRE]) -> &'a [u8] {
-    let Message::State(State { matrix }) = msg;
-    let [[a0, a1], [b0, b1], [c0, c1]] = matrix.map(u16::to_le_bytes);
-    let body = [STATE, a0, a1, b0, b1, c0, c1];
-    let [lo, hi] = CRC.checksum(&body).to_le_bytes();
-    let n = cobs::encode(&[STATE, a0, a1, b0, b1, c0, c1, lo, hi], out);
+    let mut body = [0; MAX_BODY];
+    let packet = postcard::ser_flavors::crc::to_slice_u16(msg, &mut body, CRC.digest())
+        .expect("buffer sized for Message and CRC");
+    let n = cobs::encode(packet, out);
     out[n] = 0;
     &out[..=n]
 }
@@ -37,7 +37,10 @@ pub struct Decoder {
 impl Decoder {
     pub fn push(&mut self, byte: u8) -> Option<Message> {
         match byte {
-            0 => decode(&mut self.buf[..core::mem::take(&mut self.len)]),
+            0 => match core::mem::take(&mut self.len) {
+                MAX_WIRE => None, // message overran buffer
+                len => decode(&mut self.buf[..len]),
+            },
             _ => {
                 if let Some(slot) = self.buf.get_mut(self.len) {
                     *slot = byte;
@@ -49,23 +52,11 @@ impl Decoder {
     }
 }
 
-// TODO #136 postcard
 fn decode(buf: &mut [u8]) -> Option<Message> {
     let n = cobs::decode_in_place(buf).ok()?;
-    match buf[..n] {
-        [STATE, a0, a1, b0, b1, c0, c1, lo, hi]
-            if CRC.checksum(&[STATE, a0, a1, b0, b1, c0, c1]).to_le_bytes() == [lo, hi] =>
-        {
-            Some(Message::State(State {
-                matrix: [
-                    u16::from_le_bytes([a0, a1]),
-                    u16::from_le_bytes([b0, b1]),
-                    u16::from_le_bytes([c0, c1]),
-                ],
-            }))
-        }
-        _ => None,
-    }
+    let (msg, rest) =
+        postcard::de_flavors::crc::take_from_bytes_u16(&buf[..n], CRC.digest()).ok()?;
+    rest.is_empty().then_some(msg)
 }
 
 #[cfg(test)]
@@ -88,6 +79,16 @@ mod tests {
         let mut out = [0; MAX_WIRE];
         let wire = encode(&message(), &mut out);
         assert_eq!(decode_stream(wire), Some(message()));
+    }
+
+    #[test]
+    fn largest_message_fits_max_wire() {
+        let msg = Message::State(State {
+            matrix: [u16::MAX; 3],
+        });
+        let mut out = [0; MAX_WIRE];
+        let wire = encode(&msg, &mut out);
+        assert_eq!(decode_stream(wire), Some(msg));
     }
 
     #[test]
