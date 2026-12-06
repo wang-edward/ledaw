@@ -76,10 +76,6 @@ pub fn rl_key(k: Key) -> KeyboardKey {
         Left => KEY_LEFT,
         Right => KEY_RIGHT,
         Delete => KEY_DELETE,
-        F9 => KEY_F9,
-        F10 => KEY_F10,
-        F11 => KEY_F11,
-        F12 => KEY_F12,
     }
 }
 

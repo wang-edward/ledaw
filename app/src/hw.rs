@@ -94,8 +94,6 @@ const KEYS: [[Option<Key>; 14]; 3] = {
     ]
 };
 
-const BUTTONS: [Key; 4] = [Key::F9, Key::F10, Key::F11, Key::F12];
-
 static STOP: AtomicBool = AtomicBool::new(false);
 
 pub struct Screen {
@@ -174,7 +172,7 @@ impl Screen {
                     for (knob, (before, after)) in
                         previous.encoders.iter().zip(&state.encoders).enumerate()
                     {
-                        let delta = after.count.wrapping_sub(before.count);
+                        let delta = after.wrapping_sub(*before);
                         if delta != 0 {
                             inputs.push(Input::Turn { knob, delta });
                         }
@@ -267,12 +265,5 @@ fn held(state: &State) -> Vec<Key> {
                 .filter(move |(column, _)| row & 1 << column != 0)
                 .filter_map(|(_, key)| *key)
         })
-        .chain(
-            BUTTONS
-                .iter()
-                .zip(&state.encoders)
-                .filter(|(_, encoder)| encoder.pressed)
-                .map(|(&button, _)| button),
-        )
         .collect()
 }
