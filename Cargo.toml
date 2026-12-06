@@ -1,4 +1,4 @@
 [workspace]
 members = ["app", "firmware", "protocol"]
-default-members = ["app"]
+default-members = ["app", "protocol"]
 resolver = "3"

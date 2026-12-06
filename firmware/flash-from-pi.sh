@@ -5,4 +5,4 @@ set -e
 exec openocd \
     -c "adapter driver linuxgpiod; adapter gpio swclk 12 -chip 0; adapter gpio swdio 13 -chip 0; transport select swd" \
     -f target/rp2350.cfg \
-    -c "program {$1} verify reset exit"
+    -c "program {$1} preverify verify reset exit"

@@ -1,30 +1,13 @@
 # ledaw
 
-run desktop app
 ```sh
-cargo run
-```
-
-build
-```sh
-cargo build
-```
-
-build firmware
-```sh
-cargo build -p firmware
-```
-
-test
-```sh
-cargo test
-```
-
-lint + format
-```sh
-# rustup component add clippy rustfmt  # if you don't have it
-cargo clippy --all-targets --all-features
-cargo fmt --check
+cargo app        # desktop app (build-app to only build)
+cargo cm4        # app on the cm4 (build-cm4)
+cargo fw         # flash firmware from the cm4, skipped if unchanged (build-fw)
+cargo test       # unit tests
+cargo hil        # hil test, on the cm4 with no keys held
+cargo f          # format check
+cargo l          # clippy
 ```
 
 ## Firmware
