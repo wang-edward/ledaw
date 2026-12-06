@@ -178,31 +178,36 @@ impl App {
 
     pub fn handle_input(&mut self, input: Input) {
         let mut eng = self.engine.lock().unwrap();
-        match (self.mode, input) {
-            (Mode::Insert, Input::Press { key, .. }) => match interface::key_to_midi(key) {
-                Some(note) => {
-                    self.active_notes.insert(key, note);
-                    eng.note_on(note);
-                }
-                // TODO #139 octave down/up on shift/cmd
-                None if key == Key::Escape => {
-                    for (_, note) in self.active_notes.drain() {
-                        eng.note_off(note);
+        match self.mode {
+            Mode::Insert => match input {
+                Input::Press { key, .. } => match interface::key_to_midi(key) {
+                    Some(note) => {
+                        self.active_notes.insert(key, note);
+                        eng.note_on(note);
                     }
-                    self.mode = Mode::Normal;
+                    // TODO #139 octave down/up on shift/cmd
+                    None if key == Key::Escape => {
+                        for (_, note) in self.active_notes.drain() {
+                            eng.note_off(note);
+                        }
+                        self.mode = Mode::Normal;
+                    }
+                    None => {}
+                },
+                Input::Release { key, .. } => {
+                    if let Some(held) = self.active_notes.remove(&key) {
+                        eng.note_off(held);
+                    }
                 }
-                None => {}
+                Input::Turn { .. } => self.timeline.handle_input(input, &mut eng),
             },
-            (Mode::Insert, Input::Release { key, .. }) => {
-                if let Some(held) = self.active_notes.remove(&key) {
-                    eng.note_off(held);
+            Mode::Normal => match input {
+                Input::Press { key: Key::I, .. } => self.mode = Mode::Insert,
+                Input::Press { .. } | Input::Turn { .. } => {
+                    self.timeline.handle_input(input, &mut eng);
                 }
-            }
-            (Mode::Normal, Input::Press { key: Key::I, .. }) => self.mode = Mode::Insert,
-            (Mode::Normal, Input::Release { .. }) => {}
-            (Mode::Normal, Input::Press { .. }) | (_, Input::Turn { .. }) => {
-                self.timeline.handle_input(input, &mut eng);
-            }
+                Input::Release { .. } => {}
+            },
         }
     }
 
