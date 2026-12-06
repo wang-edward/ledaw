@@ -69,10 +69,16 @@ impl Icons {
     /// Best-effort load; missing assets just render without an icon.
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Self {
         let mut map = HashMap::new();
-        if let Ok(t) = rl.load_texture(thread, "assets/water_spell.png") {
+        if let Ok(t) = rl.load_texture(
+            thread,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/assets/water_spell.png"),
+        ) {
             map.insert("lpf", t);
         }
-        if let Ok(t) = rl.load_texture(thread, "assets/slowed.png") {
+        if let Ok(t) = rl.load_texture(
+            thread,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/assets/slowed.png"),
+        ) {
             map.insert("delay", t);
         }
         Self { map }

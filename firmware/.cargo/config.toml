@@ -1,8 +1,5 @@
 [target."thumbv8m.main-none-eabihf"]
-# Choose a default "cargo run" tool (see README for more info)
-# - `probe-rs` provides flashing and defmt via a hardware debugger, and stack unwind on panic
-# - `picotool` loads an elf, skipping unchanged flash sectors, verify it, and execute it
-runner = "picotool load -u -v -x -t elf"
+runner = "./flash-from-pi.sh"
 
 # Pass some extra options to rustc, some of which get passed on to the linker.
 #
@@ -27,9 +24,6 @@ target = "thumbv8m.main-none-eabihf"
 [alias]
 # Plain terminal output is needed for the joystick's ANSI redraw controls.
 joystick = ["run", "--example", "joystick", "--config", "target.\"thumbv8m.main-none-eabihf\".runner = 'probe-rs run --chip RP235x --protocol swd --speed 20000 --log-format {s}'"]
-
-# On the Pi: build, then flash over SWD with openocd.
-pi = ["run", "--config", "target.\"thumbv8m.main-none-eabihf\".runner = './flash-from-pi.sh'"]
 
 [env]
 DEFMT_LOG = "debug"
