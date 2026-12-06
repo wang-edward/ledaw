@@ -22,6 +22,12 @@ pub static IMAGE_DEF: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
 
 const STEP: [i32; 16] = [0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0];
 
+#[derive(Clone, Copy)]
+struct Quadrature {
+    ab: usize,
+    steps: i32,
+}
+
 #[entry]
 fn main() -> ! {
     info!("Program start");
@@ -105,16 +111,16 @@ fn main() -> ! {
             pins.gpio9.into_floating_input().into_dyn_pin(),
         ),
     ];
-    let mut quadrature = [(0, 0i32); 4];
+    let mut quadrature = [Quadrature { ab: 0, steps: 0 }; 4];
     let mut previous = [u16::MAX; 3];
 
     loop {
         for _ in 0..50 {
-            for ((a, b), (ab, steps)) in knobs.iter_mut().zip(&mut quadrature) {
+            for ((a, b), q) in knobs.iter_mut().zip(&mut quadrature) {
                 let now =
                     usize::from(a.is_high().unwrap()) << 1 | usize::from(b.is_high().unwrap());
-                *steps += STEP[*ab << 2 | now];
-                *ab = now;
+                q.steps += STEP[q.ab << 2 | now];
+                q.ab = now;
             }
             delay.delay_us(100);
         }
@@ -147,7 +153,7 @@ fn main() -> ! {
         uart.write_full_blocking(protocol::encode(
             &protocol::Message::State(protocol::State {
                 matrix: scan,
-                encoders: quadrature.map(|(_, steps)| (steps + 2).div_euclid(4) as i16),
+                encoders: quadrature.map(|q| q.steps.div_euclid(4) as i16),
             }),
             &mut buf,
         ));
