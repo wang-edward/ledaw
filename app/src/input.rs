@@ -71,10 +71,22 @@ pub enum Key {
     Left,
     Right,
     Delete,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
 }
 
 /// The keys polled each frame (mirrors `interface.poll_keys`).
-pub const POLL_KEYS: [Key; 66] = {
+pub const POLL_KEYS: [Key; 78] = {
     use Key::*;
     [
         A,
@@ -143,6 +155,18 @@ pub const POLL_KEYS: [Key; 66] = {
         Left,
         Right,
         Delete,
+        F1,
+        F2,
+        F3,
+        F4,
+        F5,
+        F6,
+        F7,
+        F8,
+        F9,
+        F10,
+        F11,
+        F12,
     ]
 };
 

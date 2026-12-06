@@ -94,6 +94,11 @@ const KEYS: [[Option<Key>; 14]; 3] = {
     ]
 };
 
+const ENCODERS: [(Key, Key, Key); 4] = {
+    use Key::*;
+    [(F1, F2, F9), (F3, F4, F10), (F5, F6, F11), (F7, F8, F12)]
+};
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 pub struct Screen {
@@ -101,7 +106,7 @@ pub struct Screen {
     gpio: Request,
     uart: Box<dyn SerialPort>,
     decoder: Decoder,
-    state: State,
+    state: Option<State>,
 }
 
 impl Screen {
@@ -131,7 +136,7 @@ impl Screen {
             gpio,
             uart,
             decoder: Decoder::default(),
-            state: State::default(),
+            state: None,
         };
         for value in [Value::Active, Value::Inactive, Value::Active] {
             screen.gpio.set_value(RST, value).expect("set RST");
@@ -151,32 +156,10 @@ impl Screen {
         let mut events = Vec::new();
         for byte in bytes {
             if let Some(Message::State(state)) = self.decoder.push(byte) {
-                let before = held(&self.state);
-                let after = held(&state);
-                let mods = match (
-                    after.contains(&Key::LeftShift),
-                    after.contains(&Key::LeftSuper),
-                ) {
-                    (false, false) => Mods::None,
-                    (true, false) => Mods::Shift,
-                    (false, true) => Mods::Meta,
-                    (true, true) => Mods::ShiftMeta,
-                };
-                for &key in after.iter().filter(|key| !before.contains(key)) {
-                    events.push(Event {
-                        ty: EventType::KeyPress,
-                        key,
-                        mods,
-                    });
+                if let Some(previous) = &self.state {
+                    events.extend(diff(previous, &state));
                 }
-                for &key in before.iter().filter(|key| !after.contains(key)) {
-                    events.push(Event {
-                        ty: EventType::KeyRelease,
-                        key,
-                        mods,
-                    });
-                }
-                self.state = state;
+                self.state = Some(state);
             }
         }
         events
@@ -254,14 +237,54 @@ pub fn key_to_midi(key: Key) -> Option<u8> {
     })
 }
 
+fn diff(before: &State, after: &State) -> Vec<Event> {
+    let held_before = held(before);
+    let held_after = held(after);
+    let mods = match (
+        held_after.contains(&Key::LeftShift),
+        held_after.contains(&Key::LeftSuper),
+    ) {
+        (false, false) => Mods::None,
+        (true, false) => Mods::Shift,
+        (false, true) => Mods::Meta,
+        (true, true) => Mods::ShiftMeta,
+    };
+    let event = |ty, key| Event { ty, key, mods };
+    let pressed = held_after
+        .iter()
+        .filter(|key| !held_before.contains(key))
+        .map(|&key| event(EventType::KeyPress, key));
+    let released = held_before
+        .iter()
+        .filter(|key| !held_after.contains(key))
+        .map(|&key| event(EventType::KeyRelease, key));
+    let turned = ENCODERS
+        .iter()
+        .zip(before.encoders.iter().zip(&after.encoders))
+        .flat_map(|(&(down, up, _), (before, after))| {
+            let delta = after.count.wrapping_sub(before.count);
+            let key = if delta < 0 { down } else { up };
+            (0..delta.unsigned_abs()).flat_map(move |_| {
+                [
+                    event(EventType::KeyPress, key),
+                    event(EventType::KeyRelease, key),
+                ]
+            })
+        });
+    pressed.chain(released).chain(turned).collect()
+}
+
 fn held(state: &State) -> Vec<Key> {
-    KEYS.iter()
-        .zip(state.matrix)
-        .flat_map(|(keys, row)| {
-            keys.iter()
-                .enumerate()
-                .filter(move |(column, _)| row & 1 << column != 0)
-                .filter_map(|(_, key)| *key)
-        })
-        .collect()
+    let matrix = KEYS.iter().zip(state.matrix).flat_map(|(keys, row)| {
+        keys.iter()
+            .enumerate()
+            .filter(move |(column, _)| row & 1 << column != 0)
+            .filter_map(|(_, key)| *key)
+    });
+    let buttons = ENCODERS
+        .iter()
+        .zip(&state.encoders)
+        .filter(|(_, encoder)| encoder.pressed)
+        .map(|(&(_, _, button), _)| button);
+    matrix.chain(buttons).collect()
 }

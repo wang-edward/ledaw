@@ -12,6 +12,13 @@ pub const MAX_WIRE: usize = cobs::max_encoding_length(MAX_BODY) + 1;
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize, MaxSize)]
 pub struct State {
     pub matrix: [u16; 3],
+    pub encoders: [Encoder; 4],
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize, MaxSize)]
+pub struct Encoder {
+    pub count: i16,
+    pub pressed: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize, MaxSize)]
@@ -66,6 +73,10 @@ mod tests {
     fn message() -> Message {
         Message::State(State {
             matrix: [0x0001, 0x8000, 0x1234],
+            encoders: [Encoder {
+                count: -3,
+                pressed: true,
+            }; 4],
         })
     }
 
@@ -85,6 +96,10 @@ mod tests {
     fn largest_message_fits_max_wire() {
         let msg = Message::State(State {
             matrix: [u16::MAX; 3],
+            encoders: [Encoder {
+                count: i16::MIN,
+                pressed: true,
+            }; 4],
         });
         let mut out = [0; MAX_WIRE];
         let wire = encode(&msg, &mut out);

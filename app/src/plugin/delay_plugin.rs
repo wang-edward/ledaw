@@ -43,12 +43,12 @@ impl DelayPluginUi {
     pub(super) fn handle_event(&mut self, plugin: &mut DelayPlugin, event: Event) -> Action {
         match event.key {
             Key::Backspace => return Action::GoBack,
-            Key::One => nudge(&mut plugin.dsp.delay_time, -0.1),
-            Key::Two => nudge(&mut plugin.dsp.delay_time, 0.1),
-            Key::Three => nudge(&mut plugin.dsp.feedback, -0.1),
-            Key::Four => nudge(&mut plugin.dsp.feedback, 0.1),
-            Key::Five => nudge(&mut plugin.dsp.mix, -0.1),
-            Key::Six => nudge(&mut plugin.dsp.mix, 0.1),
+            Key::F1 => nudge(&mut plugin.dsp.delay_time, -0.1),
+            Key::F2 => nudge(&mut plugin.dsp.delay_time, 0.1),
+            Key::F3 => nudge(&mut plugin.dsp.feedback, -0.1),
+            Key::F4 => nudge(&mut plugin.dsp.feedback, 0.1),
+            Key::F5 => nudge(&mut plugin.dsp.mix, -0.1),
+            Key::F6 => nudge(&mut plugin.dsp.mix, 0.1),
             _ => {}
         }
         Action::None
