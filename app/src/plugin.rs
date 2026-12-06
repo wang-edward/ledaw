@@ -1,9 +1,7 @@
 use raylib::prelude::*;
 
 use crate::audio::{Context, Param, Sample};
-use crate::input::Event;
 use crate::interface::draw_text_centered;
-use crate::ui::Action;
 
 mod delay_plugin;
 mod lpf_plugin;
@@ -86,22 +84,11 @@ pub enum PluginUi {
 }
 
 impl PluginUi {
-    pub fn handle_event(&mut self, plugin: &mut Plugin, event: Event) -> Action {
-        match self {
-            Self::Lpf(ui) => {
-                let Plugin::Lpf(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_event(plugin, event)
-            }
-            Self::Delay(ui) => {
-                let Plugin::Delay(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_event(plugin, event)
-            }
+    pub fn handle_turn(&mut self, plugin: &mut Plugin, knob: usize, delta: i16) {
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.handle_turn(plugin, knob, delta),
+            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.handle_turn(plugin, knob, delta),
+            _ => debug_assert!(false, "Ui x Plugin mismatch"),
         }
     }
 

@@ -185,6 +185,12 @@ pub enum Mods {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub enum Input {
+    Key(Event),
+    Turn { knob: usize, delta: i16 },
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Event {
     pub ty: EventType,
     pub key: Key,

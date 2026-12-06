@@ -1,6 +1,6 @@
 use raylib::prelude::*;
 
-use crate::input::{Event, EventType, Key, Mods, POLL_KEYS};
+use crate::input::{Event, EventType, Input, Key, Mods, POLL_KEYS};
 
 pub const WIDTH: i32 = 128;
 pub const HEIGHT: i32 = 128;
@@ -92,7 +92,7 @@ pub fn rl_key(k: Key) -> KeyboardKey {
 }
 
 /// Collect this frame's key presses then releases (mirrors `interface.nextEvent`'s order).
-pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
+pub fn poll_events(rl: &RaylibHandle) -> Vec<Input> {
     use raylib::consts::KeyboardKey::*;
     let mut out = Vec::new();
     let mods = match (
@@ -106,23 +106,41 @@ pub fn poll_events(rl: &RaylibHandle) -> Vec<Event> {
     };
     for &k in POLL_KEYS.iter() {
         if rl.is_key_pressed(rl_key(k)) {
-            out.push(Event {
-                ty: EventType::KeyPress,
-                key: k,
-                mods,
+            out.push(match turn(k) {
+                Some((knob, delta)) => Input::Turn { knob, delta },
+                None => Input::Key(Event {
+                    ty: EventType::KeyPress,
+                    key: k,
+                    mods,
+                }),
             });
         }
     }
     for &k in POLL_KEYS.iter() {
-        if rl.is_key_released(rl_key(k)) {
-            out.push(Event {
+        if rl.is_key_released(rl_key(k)) && turn(k).is_none() {
+            out.push(Input::Key(Event {
                 ty: EventType::KeyRelease,
                 key: k,
                 mods,
-            });
+            }));
         }
     }
     out
+}
+
+fn turn(key: Key) -> Option<(usize, i16)> {
+    use Key::*;
+    match key {
+        F1 => Some((0, -1)),
+        F2 => Some((0, 1)),
+        F3 => Some((1, -1)),
+        F4 => Some((1, 1)),
+        F5 => Some((2, -1)),
+        F6 => Some((2, 1)),
+        F7 => Some((3, -1)),
+        F8 => Some((3, 1)),
+        _ => None,
+    }
 }
 
 #[cfg(not(feature = "hw"))]
@@ -134,7 +152,7 @@ impl Screen {
         Self
     }
 
-    pub fn poll_events(&self, rl: &RaylibHandle) -> Vec<Event> {
+    pub fn poll_events(&self, rl: &RaylibHandle) -> Vec<Input> {
         poll_events(rl)
     }
 

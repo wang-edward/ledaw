@@ -1,11 +1,10 @@
 use raylib::prelude::*;
 
 use crate::audio::{Context, Delay, Sample};
-use crate::input::{Event, Key};
 use crate::interface::draw_text_centered;
 use crate::theme::{COLOR1, COLOR2, COLOR3};
 
-use super::{Action, Knob, nudge};
+use super::{Knob, nudge};
 
 pub struct DelayPlugin {
     dsp: Delay,
@@ -40,18 +39,17 @@ impl DelayPluginUi {
         }
     }
 
-    pub(super) fn handle_event(&mut self, plugin: &mut DelayPlugin, event: Event) -> Action {
-        match event.key {
-            Key::Backspace => return Action::GoBack,
-            Key::F1 => nudge(&mut plugin.dsp.delay_time, -0.1),
-            Key::F2 => nudge(&mut plugin.dsp.delay_time, 0.1),
-            Key::F3 => nudge(&mut plugin.dsp.feedback, -0.1),
-            Key::F4 => nudge(&mut plugin.dsp.feedback, 0.1),
-            Key::F5 => nudge(&mut plugin.dsp.mix, -0.1),
-            Key::F6 => nudge(&mut plugin.dsp.mix, 0.1),
-            _ => {}
+    pub(super) fn handle_turn(&mut self, plugin: &mut DelayPlugin, knob: usize, delta: i16) {
+        if let Some(param) = [
+            &mut plugin.dsp.delay_time,
+            &mut plugin.dsp.feedback,
+            &mut plugin.dsp.mix,
+        ]
+        .into_iter()
+        .nth(knob)
+        {
+            nudge(param, 0.1 * f32::from(delta));
         }
-        Action::None
     }
 
     pub(super) fn render<D: RaylibDraw>(&self, plugin: &DelayPlugin, d: &mut D) {

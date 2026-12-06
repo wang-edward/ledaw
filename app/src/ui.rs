@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use raylib::prelude::*;
 
 use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, TrackSource, create};
-use crate::input::{Event, EventType, Key, Mods};
+use crate::input::{Event, EventType, Input, Key, Mods};
 use crate::instrument::sampler::Sampler;
 use crate::instrument::{Instrument, InstrumentUi};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
@@ -176,7 +176,17 @@ impl App {
         }
     }
 
-    pub fn handle_event(&mut self, ev: Event) {
+    pub fn handle_event(&mut self, input: Input) {
+        match input {
+            Input::Key(ev) => self.handle_key(ev),
+            Input::Turn { knob, delta } => {
+                let mut eng = self.engine.lock().unwrap();
+                self.timeline.handle_turn(knob, delta, &mut eng);
+            }
+        }
+    }
+
+    fn handle_key(&mut self, ev: Event) {
         match self.mode {
             Mode::Insert => {
                 if let Some(note) = interface::key_to_midi(ev.key) {
@@ -271,6 +281,13 @@ impl TimelineUi {
         self.cursor.start = (beat / self.bar_width).floor() * self.bar_width;
         self.frame.center = beat;
         self.cursor_focus();
+    }
+
+    fn handle_turn(&mut self, knob: usize, delta: i16, eng: &mut Engine) {
+        if self.screen == TimelineScreen::Track {
+            let at = eng.timeline.active_track;
+            self.tracks[at].handle_turn(knob, delta, eng, at);
+        }
     }
 
     fn handle_event(&mut self, ev: Event, eng: &mut Engine) {
@@ -532,6 +549,15 @@ impl TrackUi {
         }
     }
 
+    fn handle_turn(&mut self, knob: usize, delta: i16, eng: &mut Engine, track_idx: usize) {
+        if self.screen == TrackScreen::Plugin
+            && let Some(ui) = self.plugins.get_mut(self.active_plugin)
+            && let Some(plugin) = eng.track_mut(track_idx).plugins.get_mut(self.active_plugin)
+        {
+            ui.handle_turn(plugin, knob, delta);
+        }
+    }
+
     fn handle_event(&mut self, ev: Event, eng: &mut Engine, track_idx: usize) -> bool {
         debug_assert!(self.source.matches(&eng.track(track_idx).source));
         debug_assert_eq!(self.plugins.len(), eng.track(track_idx).plugins.len());
@@ -551,17 +577,7 @@ impl TrackUi {
                 }
             }
             TrackScreen::Plugin => {
-                if self.plugins.get(self.active_plugin).is_none() {
-                    return false;
-                }
-                let Some(plugin) = eng.track_mut(track_idx).plugins.get_mut(self.active_plugin)
-                else {
-                    return false;
-                };
-                let Some(ui) = self.plugins.get_mut(self.active_plugin) else {
-                    return false;
-                };
-                if let Action::GoBack = ui.handle_event(plugin, ev) {
+                if ev.key == Key::Backspace {
                     self.screen = TrackScreen::Overview;
                 }
             }

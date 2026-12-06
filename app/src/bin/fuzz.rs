@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use raylib::prelude::*;
 
 use ledaw::engine::{Engine, Track, TrackSource};
-use ledaw::input::{Event, EventType, Mods, POLL_KEYS};
+use ledaw::input::{Event, EventType, Input, Mods, POLL_KEYS};
 use ledaw::instrument::Instrument;
 use ledaw::instrument::sampler::Sampler;
 use ledaw::interface::{HEIGHT, WIDTH};
@@ -80,7 +80,13 @@ fn main() {
                 (true, true) => Mods::ShiftMeta,
             },
         };
-        app.handle_event(ev);
+        app.handle_event(Input::Key(ev));
+        if rng.below(10) == 0 {
+            app.handle_event(Input::Turn {
+                knob: rng.below(4) as usize,
+                delta: if rng.coin() { -1 } else { 1 },
+            });
+        }
 
         // occasionally skip playhead forward (0.1–1.0 beats)
         if rng.below(100) == 0 {

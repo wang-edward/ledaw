@@ -10,7 +10,7 @@ use raylib::prelude::*;
 use serialport::SerialPort;
 use spidev::{SpiModeFlags, Spidev, SpidevOptions};
 
-use crate::input::{Event, EventType, Key, Mods};
+use crate::input::{Event, EventType, Input, Key, Mods};
 use crate::interface::{HEIGHT, WIDTH};
 
 const DC: u32 = 6;
@@ -94,10 +94,7 @@ const KEYS: [[Option<Key>; 14]; 3] = {
     ]
 };
 
-const ENCODERS: [(Key, Key, Key); 4] = {
-    use Key::*;
-    [(F1, F2, F9), (F3, F4, F10), (F5, F6, F11), (F7, F8, F12)]
-};
+const BUTTONS: [Key; 4] = [Key::F9, Key::F10, Key::F11, Key::F12];
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -150,7 +147,7 @@ impl Screen {
         screen
     }
 
-    pub fn poll_events(&mut self, _rl: &RaylibHandle) -> Vec<Event> {
+    pub fn poll_events(&mut self, _rl: &RaylibHandle) -> Vec<Input> {
         let mut bytes = vec![0; self.uart.bytes_to_read().expect("poll UART") as usize];
         self.uart.read_exact(&mut bytes).expect("read UART");
         let mut events = Vec::new();
@@ -237,7 +234,7 @@ pub fn key_to_midi(key: Key) -> Option<u8> {
     })
 }
 
-fn diff(before: &State, after: &State) -> Vec<Event> {
+fn diff(before: &State, after: &State) -> Vec<Input> {
     let held_before = held(before);
     let held_after = held(after);
     let mods = match (
@@ -249,7 +246,7 @@ fn diff(before: &State, after: &State) -> Vec<Event> {
         (false, true) => Mods::Meta,
         (true, true) => Mods::ShiftMeta,
     };
-    let event = |ty, key| Event { ty, key, mods };
+    let event = |ty, key| Input::Key(Event { ty, key, mods });
     let pressed = held_after
         .iter()
         .filter(|key| !held_before.contains(key))
@@ -258,18 +255,14 @@ fn diff(before: &State, after: &State) -> Vec<Event> {
         .iter()
         .filter(|key| !held_after.contains(key))
         .map(|&key| event(EventType::KeyRelease, key));
-    let turned = ENCODERS
+    let turned = before
+        .encoders
         .iter()
-        .zip(before.encoders.iter().zip(&after.encoders))
-        .flat_map(|(&(down, up, _), (before, after))| {
+        .zip(&after.encoders)
+        .enumerate()
+        .filter_map(|(knob, (before, after))| {
             let delta = after.count.wrapping_sub(before.count);
-            let key = if delta < 0 { down } else { up };
-            (0..delta.unsigned_abs()).flat_map(move |_| {
-                [
-                    event(EventType::KeyPress, key),
-                    event(EventType::KeyRelease, key),
-                ]
-            })
+            (delta != 0).then_some(Input::Turn { knob, delta })
         });
     pressed.chain(released).chain(turned).collect()
 }
@@ -281,10 +274,10 @@ fn held(state: &State) -> Vec<Key> {
             .filter(move |(column, _)| row & 1 << column != 0)
             .filter_map(|(_, key)| *key)
     });
-    let buttons = ENCODERS
+    let buttons = BUTTONS
         .iter()
         .zip(&state.encoders)
         .filter(|(_, encoder)| encoder.pressed)
-        .map(|(&(_, _, button), _)| button);
+        .map(|(&button, _)| button);
     matrix.chain(buttons).collect()
 }
