@@ -72,7 +72,7 @@ fn main() {
             (false, true) => Mods::Meta,
             (true, true) => Mods::ShiftMeta,
         };
-        app.handle_event(match rng.below(3) {
+        app.handle_input(match rng.below(3) {
             0 => Input::Press { key, mods },
             1 => Input::Release { key, mods },
             _ => Input::Turn {

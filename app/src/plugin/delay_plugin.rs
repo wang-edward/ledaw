@@ -40,7 +40,7 @@ impl DelayPluginUi {
         }
     }
 
-    pub(super) fn handle_event(&mut self, plugin: &mut DelayPlugin, input: Input) -> Action {
+    pub(super) fn handle_input(&mut self, plugin: &mut DelayPlugin, input: Input) -> Action {
         match input {
             Input::Press {
                 key: Key::Backspace,

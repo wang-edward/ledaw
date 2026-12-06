@@ -104,7 +104,7 @@ fn main() {
 
     while !screen.should_close(&rl) {
         for ev in screen.poll_events(&rl) {
-            app.handle_event(ev);
+            app.handle_input(ev);
         }
 
         let screen_w = rl.get_screen_width();

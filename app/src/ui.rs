@@ -176,7 +176,7 @@ impl App {
         }
     }
 
-    pub fn handle_event(&mut self, input: Input) {
+    pub fn handle_input(&mut self, input: Input) {
         let mut eng = self.engine.lock().unwrap();
         match (self.mode, input) {
             (Mode::Insert, Input::Press { key, .. }) => match interface::key_to_midi(key) {
@@ -201,7 +201,7 @@ impl App {
             (Mode::Normal, Input::Press { key: Key::I, .. }) => self.mode = Mode::Insert,
             (Mode::Normal, Input::Release { .. }) => {}
             (Mode::Normal, Input::Press { .. }) | (_, Input::Turn { .. }) => {
-                self.timeline.handle_event(input, &mut eng);
+                self.timeline.handle_input(input, &mut eng);
             }
         }
     }
@@ -261,7 +261,7 @@ impl TimelineUi {
         self.cursor_focus();
     }
 
-    fn handle_event(&mut self, input: Input, eng: &mut Engine) {
+    fn handle_input(&mut self, input: Input, eng: &mut Engine) {
         match (self.screen, input) {
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
@@ -347,7 +347,7 @@ impl TimelineUi {
             }
             (TimelineScreen::Track, _) => {
                 let at = eng.timeline.active_track;
-                if self.tracks[at].handle_event(input, eng, at) {
+                if self.tracks[at].handle_input(input, eng, at) {
                     self.screen = TimelineScreen::Overview;
                 }
             }
@@ -525,7 +525,7 @@ impl TrackUi {
         }
     }
 
-    fn handle_event(&mut self, input: Input, eng: &mut Engine, track_idx: usize) -> bool {
+    fn handle_input(&mut self, input: Input, eng: &mut Engine, track_idx: usize) -> bool {
         debug_assert!(self.source.matches(&eng.track(track_idx).source));
         debug_assert_eq!(self.plugins.len(), eng.track(track_idx).plugins.len());
         match (self.screen, input) {
@@ -554,7 +554,7 @@ impl TrackUi {
                 let Some(ui) = self.plugins.get_mut(self.active_plugin) else {
                     return false;
                 };
-                if let Action::GoBack = ui.handle_event(plugin, input) {
+                if let Action::GoBack = ui.handle_input(plugin, input) {
                     self.screen = TrackScreen::Overview;
                 }
             }
@@ -580,7 +580,7 @@ impl TrackUi {
                     self.screen = TrackScreen::Overview;
                     return false;
                 };
-                if let Action::GoBack = ui.handle_event(instrument, input) {
+                if let Action::GoBack = ui.handle_input(instrument, input) {
                     self.screen = TrackScreen::Overview;
                 }
             }

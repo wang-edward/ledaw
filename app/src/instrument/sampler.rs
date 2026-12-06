@@ -122,7 +122,7 @@ impl SamplerUi {
         }
     }
 
-    pub fn handle_event(&mut self, sampler: &mut Sampler, input: Input) -> Action {
+    pub fn handle_input(&mut self, sampler: &mut Sampler, input: Input) -> Action {
         match (&self.screen, input) {
             (SamplerScreen::Overview, Input::Press { key, .. }) => match key {
                 Key::Backspace => return Action::GoBack,

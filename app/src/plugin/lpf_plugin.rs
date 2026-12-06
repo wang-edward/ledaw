@@ -38,7 +38,7 @@ impl LpfPluginUi {
         }
     }
 
-    pub(super) fn handle_event(&mut self, plugin: &mut LpfPlugin, input: Input) -> Action {
+    pub(super) fn handle_input(&mut self, plugin: &mut LpfPlugin, input: Input) -> Action {
         match input {
             Input::Press {
                 key: Key::Backspace,

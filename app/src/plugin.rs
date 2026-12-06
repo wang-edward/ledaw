@@ -86,21 +86,21 @@ pub enum PluginUi {
 }
 
 impl PluginUi {
-    pub fn handle_event(&mut self, plugin: &mut Plugin, input: Input) -> Action {
+    pub fn handle_input(&mut self, plugin: &mut Plugin, input: Input) -> Action {
         match self {
             Self::Lpf(ui) => {
                 let Plugin::Lpf(plugin) = plugin else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
-                ui.handle_event(plugin, input)
+                ui.handle_input(plugin, input)
             }
             Self::Delay(ui) => {
                 let Plugin::Delay(plugin) = plugin else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
-                ui.handle_event(plugin, input)
+                ui.handle_input(plugin, input)
             }
         }
     }

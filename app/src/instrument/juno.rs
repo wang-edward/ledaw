@@ -132,7 +132,7 @@ impl JunoUi {
         Self
     }
 
-    pub fn handle_event(&mut self, _juno: &mut Juno, input: Input) -> Action {
+    pub fn handle_input(&mut self, _juno: &mut Juno, input: Input) -> Action {
         match input {
             Input::Press {
                 key: Key::Backspace,

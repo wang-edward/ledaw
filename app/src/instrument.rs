@@ -84,21 +84,21 @@ impl InstrumentUi {
         )
     }
 
-    pub fn handle_event(&mut self, instrument: &mut Instrument, input: Input) -> Action {
+    pub fn handle_input(&mut self, instrument: &mut Instrument, input: Input) -> Action {
         match self {
             Self::Juno(ui) => {
                 let Instrument::Juno(instrument) = instrument else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
-                ui.handle_event(instrument, input)
+                ui.handle_input(instrument, input)
             }
             Self::Sampler(ui) => {
                 let Instrument::Sampler(instrument) = instrument else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
-                ui.handle_event(instrument, input)
+                ui.handle_input(instrument, input)
             }
         }
     }
