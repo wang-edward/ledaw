@@ -1,13 +1,23 @@
 # ledaw
 
+run
 ```sh
-cargo app        # desktop app (build-app to only build)
-cargo cm4        # app on the cm4 (build-cm4)
-cargo fw         # flash firmware from the cm4, skipped if unchanged (build-fw)
-cargo test       # unit tests
-cargo hil        # hil test, on the cm4 with no keys held
-cargo f          # format check
-cargo l          # clippy
+cargo app        # run desktop app
+cargo cm4        # run cm4 app
+cargo fw         # flash firmware from cm4
+```
+
+test
+```sh
+cargo test       # run unit tests
+cargo hil        # run hil test
+```
+
+lint
+```sh
+cargo f          # run format check
+cargo l          # run clippy
+cargo l-fw       # run clippy on firmware
 ```
 
 ## Firmware

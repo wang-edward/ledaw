@@ -51,7 +51,7 @@ jobs:
         with:
           components: clippy
           target: thumbv8m.main-none-eabihf
-      - run: cargo clippy --all-features -- --deny=warnings
+      - run: cargo clippy --all-features --bins --examples -- --deny=warnings
   formatting:
     name: format
     runs-on: ubuntu-latest

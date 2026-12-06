@@ -138,7 +138,7 @@ fn render(x: u16, y: u16, pressed: bool) -> Frame {
         bytes: [0; 1024],
         len: 0,
     };
-    write!(frame, "\x1b[HJoystick / RTT    Ctrl+C to stop\x1b[K\n").unwrap();
+    writeln!(frame, "\x1b[HJoystick / RTT    Ctrl+C to stop\x1b[K").unwrap();
     writeln!(
         frame,
         "X={:4}  Y={:4}  button={}\x1b[K",

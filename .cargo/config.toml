@@ -1,6 +1,7 @@
 [alias]
 f = "fmt --check"
-l = "clippy -p ledaw --all-targets -- -D warnings"
+l = "clippy --all-targets -- -D warnings"
+l-fw = ["clippy", "-p", "firmware", "--config", "firmware/.cargo/config.toml", "--bins", "--examples", "--", "-D", "warnings"]
 app = "run -p ledaw"
 build-app = "build -p ledaw"
 cm4 = "run -p ledaw --release -F hw"
