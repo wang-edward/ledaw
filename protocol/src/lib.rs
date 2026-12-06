@@ -82,7 +82,7 @@ mod tests {
     }
 
     #[test]
-    fn largest_state_fits() {
+    fn largest_message_fits_max_wire() {
         let msg = Message::State(State {
             matrix: [u16::MAX; 3],
         });
