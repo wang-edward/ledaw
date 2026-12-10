@@ -222,7 +222,8 @@ impl App {
             let frame = &self.timeline.frame;
             let x = ((beat - frame.left()) / frame.width() * WIDTH as f32) as i32;
             let y = HEADER_HEIGHT + eng.timeline.active_track as i32 * ROW_HEIGHT;
-            d.draw_line(x, y, x, y + ROW_HEIGHT - 1, Color::RED);
+            let width = (self.timeline.step_size / frame.width() * WIDTH as f32) as i32;
+            d.draw_rectangle_lines(x, y, width.max(1), ROW_HEIGHT, Color::RED);
         }
     }
 }
@@ -244,8 +245,10 @@ impl TimelineUi {
 
     fn cursor_focus(&mut self, eng: &Engine) {
         let beat = frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate());
-        if beat < self.frame.left() || beat >= self.frame.right() {
-            self.frame.center = beat;
+        if beat < self.frame.left() {
+            self.frame.center = beat + self.frame.radius;
+        } else if beat + self.step_size > self.frame.right() {
+            self.frame.center = beat + self.step_size - self.frame.radius;
         }
     }
 
