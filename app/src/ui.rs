@@ -363,6 +363,8 @@ impl TimelineUi {
                     if eng.recording {
                         eng.toggle_record();
                         self.cursor_to_playhead(eng);
+                    } else if eng.playing {
+                        eng.toggle_record();
                     } else {
                         self.seek_to_cursor(eng);
                         eng.toggle_record();
