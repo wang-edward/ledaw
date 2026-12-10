@@ -18,9 +18,10 @@ pub mod ui;
 #[cfg(test)]
 mod tests {
     use crate::audio::Context;
+    use crate::engine::MidiClip;
     use crate::instrument::juno::Juno;
     use crate::instrument::sampler::Sampler;
-    use crate::midi::{self, Note};
+    use crate::midi;
 
     const SR: f32 = 48_000.0;
     const BLOCK: usize = 256;
@@ -78,7 +79,7 @@ mod tests {
         let mut engine = Engine::new(SR, 120.0);
         engine.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: Vec::new(),
+            clips: Vec::new(),
         }));
         let mut out = vec![0.0; BLOCK];
 
@@ -124,7 +125,7 @@ mod tests {
         engine.add_track(Track::new(TrackSource::Audio { clips: Vec::new() }));
         engine.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: Vec::new(),
+            clips: Vec::new(),
         }));
 
         engine.toggle_record();
@@ -142,23 +143,26 @@ mod tests {
     }
 
     #[test]
-    fn track_owns_its_notes() {
-        use crate::engine::{Track, TrackSource};
+    fn midi_take_owns_clip_relative_notes() {
+        use crate::engine::{Engine, Track, TrackSource};
         use crate::instrument::Instrument;
-
-        let notes = [Note {
-            start: 10,
-            end: 100,
-            note: 60,
-        }];
-        let track = Track::new(TrackSource::Instrument {
+        let mut engine = Engine::new(SR, 120.0);
+        engine.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: notes.to_vec(),
-        });
-        let TrackSource::Instrument { notes, .. } = track.source else {
-            panic!("track source was not an instrument");
+            clips: Vec::new(),
+        }));
+        engine.set_playhead(500);
+        engine.toggle_record();
+        engine.process_block(&mut [0.0; 10]);
+        engine.note_on(60);
+        engine.process_block(&mut [0.0; 90]);
+        engine.toggle_record();
+        let TrackSource::Instrument { clips, .. } = &engine.track(0).source else {
+            unreachable!()
         };
-
+        assert_eq!(clips.len(), 1);
+        assert_eq!((clips[0].start, clips[0].length), (500, 100));
+        let notes = &clips[0].notes;
         assert_eq!(notes.len(), 1);
         assert_eq!(notes[0].start, 10);
         assert_eq!(notes[0].end, 100);
@@ -189,11 +193,19 @@ mod tests {
         let mut eng = Engine::new(sr, 120.0);
         eng.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: lead.to_vec(),
+            clips: vec![MidiClip {
+                start: 0,
+                length: lead.iter().map(|n| n.end).max().unwrap(),
+                notes: lead.to_vec(),
+            }],
         }));
         eng.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: bass.to_vec(),
+            clips: vec![MidiClip {
+                start: 0,
+                length: bass.iter().map(|n| n.end).max().unwrap(),
+                notes: bass.to_vec(),
+            }],
         }));
         let (lpf, _) = create(PluginKind::Lpf);
         let (delay, _) = create(PluginKind::Delay);

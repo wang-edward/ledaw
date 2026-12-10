@@ -37,7 +37,7 @@ fn main() {
     let mut engine = Engine::new(sr, tempo);
     engine.add_track(Track::new(TrackSource::Instrument {
         instrument: Instrument::Sampler(Sampler::default()),
-        notes: Vec::new(),
+        clips: Vec::new(),
     }));
     let engine = Arc::new(Mutex::new(engine));
 

@@ -20,7 +20,7 @@ pub struct Engine {
     held_notes: [Option<Frame>; 128],
     record_buffer: Vec<Note>,
     recording_track: Option<usize>,
-    audio_record_start: Frame,
+    record_start: Frame,
     audio_record_sample_rate: f32,
     audio_record_buffer: Vec<Sample>,
 }
@@ -40,11 +40,18 @@ pub struct Track {
 pub enum TrackSource {
     Instrument {
         instrument: Instrument,
-        notes: Vec<Note>,
+        clips: Vec<MidiClip>,
     },
     Audio {
         clips: Vec<AudioClip>,
     },
+}
+
+pub struct MidiClip {
+    pub start: Frame,
+    pub length: Frame,
+    /// Times are relative to the start of the clip.
+    pub notes: Vec<Note>,
 }
 
 pub struct AudioClip {
@@ -62,7 +69,7 @@ impl Engine {
             held_notes: [None; 128],
             record_buffer: Vec::with_capacity(500), // preallocate 500 notes
             recording_track: None,
-            audio_record_start: 0,
+            record_start: 0,
             audio_record_sample_rate: sample_rate,
             audio_record_buffer: Vec::with_capacity((sample_rate * 60.0 * 3.0) as usize), // preallocate 3 minutes
         }
@@ -212,8 +219,29 @@ impl Engine {
         if self.recording {
             let track_idx = self.recording_track.take().unwrap();
             match &mut self.timeline.tracks[track_idx].source {
-                TrackSource::Instrument { notes, .. } => {
-                    notes.append(&mut self.record_buffer);
+                TrackSource::Instrument { clips, .. } => {
+                    let end = self.timeline.playhead;
+                    for (pitch, held) in self.held_notes.iter().enumerate() {
+                        if let Some(start) = *held {
+                            self.record_buffer.push(Note {
+                                start,
+                                end,
+                                note: pitch as u8,
+                            });
+                        }
+                    }
+                    if !self.record_buffer.is_empty() {
+                        let mut notes = std::mem::take(&mut self.record_buffer);
+                        for note in &mut notes {
+                            note.start -= self.record_start;
+                            note.end -= self.record_start;
+                        }
+                        clips.push(MidiClip {
+                            start: self.record_start,
+                            length: end - self.record_start,
+                            notes,
+                        });
+                    }
                 }
                 TrackSource::Audio { clips } if !self.audio_record_buffer.is_empty() => {
                     let samples = std::mem::replace(
@@ -221,7 +249,7 @@ impl Engine {
                         Vec::with_capacity((self.audio_record_sample_rate * 60.0 * 3.0) as usize),
                     );
                     clips.push(AudioClip::new(
-                        self.audio_record_start,
+                        self.record_start,
                         AudioBuffer {
                             samples,
                             sample_rate: self.audio_record_sample_rate,
@@ -236,7 +264,7 @@ impl Engine {
             self.playing = false;
         } else {
             self.recording_track = Some(self.timeline.active_track);
-            self.audio_record_start = self.timeline.playhead;
+            self.record_start = self.timeline.playhead;
             self.record_buffer.clear();
             self.audio_record_buffer.clear();
             if !self.playing {
@@ -255,14 +283,24 @@ impl Engine {
 
         for t in &mut self.timeline.tracks {
             if self.playing
-                && let TrackSource::Instrument { instrument, notes } = &mut t.source
+                && let TrackSource::Instrument { instrument, clips } = &mut t.source
             {
-                for note in notes {
-                    if start <= note.start && note.start < end {
-                        instrument.note_on(note.note);
+                for clip in clips {
+                    if clip.start >= end || clip.start + clip.length < start {
+                        continue;
                     }
-                    if start <= note.end && note.end < end {
-                        instrument.note_off(note.note);
+                    for note in &clip.notes {
+                        if note.start >= clip.length {
+                            continue;
+                        }
+                        let onset = clip.start + note.start;
+                        let release = clip.start + note.end.min(clip.length);
+                        if start <= onset && onset < end {
+                            instrument.note_on(note.note);
+                        }
+                        if start <= release && release < end {
+                            instrument.note_off(note.note);
+                        }
                     }
                 }
             }
@@ -392,6 +430,12 @@ impl Track {
 }
 
 impl AudioClip {
+    pub(crate) fn end(&self, sample_rate: f32) -> Frame {
+        self.start
+            + (self.audio.samples.len() as f64 * sample_rate as f64 / self.audio.sample_rate as f64)
+                .ceil() as Frame
+    }
+
     pub fn new(start: Frame, audio: AudioBuffer) -> Self {
         Self { start, audio }
     }
