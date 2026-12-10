@@ -11,12 +11,19 @@ pub use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind, PluginUi, creat
 pub const MAX_TRACKS: usize = 8;
 pub const MAX_PLUGINS: usize = 8;
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum NoteEvent {
+    Off(u8),
+    On(u8),
+}
+
 pub struct Engine {
     ctx: Context,
     pub timeline: Timeline,
     pub playing: bool,
     pub recording: bool,
 
+    note_events: Vec<(Frame, NoteEvent)>,
     held_notes: [Option<Frame>; 128],
     record_buffer: Vec<Note>,
     recording_track: Option<usize>,
@@ -65,6 +72,7 @@ impl Engine {
             timeline: Timeline::new(),
             playing: false,
             recording: false,
+            note_events: Vec::new(),
             held_notes: [None; 128],
             record_buffer: Vec::with_capacity(500), // preallocate 500 notes
             recording_track: None,
@@ -202,10 +210,13 @@ impl Engine {
 
     pub fn reset(&mut self) {
         self.all_notes_off();
-        self.timeline.playhead = 0;
+        self.set_playhead(0);
     }
 
     pub fn set_playhead(&mut self, frame: u64) {
+        if self.recording && frame < self.timeline.playhead {
+            self.toggle_record();
+        }
         self.timeline.playhead = frame;
     }
 
@@ -274,22 +285,30 @@ impl Engine {
             if self.playing
                 && let TrackSource::Instrument { instrument, clips } = &mut t.source
             {
+                self.note_events.clear();
                 for clip in clips {
                     if clip.start >= end || clip.start + clip.length < start {
                         continue;
                     }
                     for note in &clip.notes {
-                        if note.start >= clip.length {
+                        if note.start >= note.end.min(clip.length) {
                             continue;
                         }
                         let onset = clip.start + note.start;
                         let release = clip.start + note.end.min(clip.length);
                         if start <= onset && onset < end {
-                            instrument.note_on(note.note);
+                            self.note_events.push((onset, NoteEvent::On(note.note)));
                         }
                         if start <= release && release < end {
-                            instrument.note_off(note.note);
+                            self.note_events.push((release, NoteEvent::Off(note.note)));
                         }
+                    }
+                }
+                self.note_events.sort_unstable();
+                for &(_, event) in &self.note_events {
+                    match event {
+                        NoteEvent::Off(note) => instrument.note_off(note),
+                        NoteEvent::On(note) => instrument.note_on(note),
                     }
                 }
             }
