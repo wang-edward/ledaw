@@ -104,8 +104,10 @@ mod tests {
         let mut engine = Engine::new(SR, 120.0);
         engine.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: Vec::new(),
+            clips: Vec::new(),
         }));
+        let record_start = 4 * BLOCK as u64;
+        engine.set_playhead(record_start);
         engine.toggle_record();
         assert!(engine.is_recording_track(0));
 
@@ -115,14 +117,14 @@ mod tests {
 
         let preview: Vec<_> = engine.recording_preview_notes().collect();
         assert_eq!(preview.len(), 1);
-        assert_eq!(preview[0].start, 0);
-        assert_eq!(preview[0].end, BLOCK as u64);
+        assert_eq!(preview[0].start, record_start);
+        assert_eq!(preview[0].end, record_start + BLOCK as u64);
         assert_eq!(preview[0].note, 60);
 
         engine.note_off(60);
         let preview: Vec<_> = engine.recording_preview_notes().collect();
         assert_eq!(preview.len(), 1);
-        assert_eq!(preview[0].end, BLOCK as u64);
+        assert_eq!(preview[0].end, record_start + BLOCK as u64);
 
         engine.toggle_record();
         assert!(!engine.is_recording_track(0));
