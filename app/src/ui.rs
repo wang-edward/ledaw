@@ -454,7 +454,7 @@ impl TimelineUi {
                                     row_y + 1,
                                     (x2 - x1).max(1),
                                     ROW_HEIGHT - 2,
-                                    Color::new(0, 96, 48, 160),
+                                    Color::new(0, 96, 48, 80),
                                 );
                                 d.draw_rectangle_lines(
                                     x1,
