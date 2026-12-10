@@ -571,6 +571,13 @@ impl TimelineUi {
                         if !samples.is_empty()
                             && let Some((x1, x2)) = visible_span(start, end)
                         {
+                            d.draw_rectangle(
+                                x1,
+                                row_y + 1,
+                                x2 - x1,
+                                ROW_HEIGHT - 2,
+                                Color::new(172, 0, 0, 80),
+                            );
                             draw_waveform(
                                 d,
                                 x1..x2,
