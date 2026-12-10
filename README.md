@@ -13,6 +13,11 @@ cargo test       # run unit tests
 cargo hil        # run hil test
 ```
 
+connect to cm4
+```
+screen /dev/tty.usbmodem* 115200
+```
+
 lint
 ```sh
 cargo f          # run format check
