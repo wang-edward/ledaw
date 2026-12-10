@@ -9,19 +9,13 @@ H = 11.5
 SLOT_DEPTH = 9.5
 BORE = 29.6
 
-BACK_VIEW_SLOTS = [
-    (3.6, 8.6, 12.9, 17.0),
-    (-10.2, -4.1, -17.0, -9.9),
-    (12.7, 17.0, -0.5, 6.4),
-    (12.7, 17.0, -10.1, -5.9),
-    (-17.0, -13.8, -2.5, 4.4),
-    (-10.8, -7.7, 10.5, 13.5),
-    (2.8, 10.2, -12.9, -8.9),
-]
+SLOT_W = 5.0
+SLOT_R = (13.0, 17.5)
 
 grip = Manifold.cube([SIDE, SIDE, H], True) - Manifold.cylinder(H + 1, BORE / 2, BORE / 2, 192, True)
-for x0, x1, y0, y1 in BACK_VIEW_SLOTS:
-    grip -= Manifold.cube([x1 - x0, y1 - y0, SLOT_DEPTH + 1], True).translate([-(x0 + x1) / 2, (y0 + y1) / 2, (H - SLOT_DEPTH + 1) / 2])
+for k in range(6):
+    slot = Manifold.cube([SLOT_W, SLOT_R[1] - SLOT_R[0], SLOT_DEPTH + 1], True).translate([0, sum(SLOT_R) / 2, (H - SLOT_DEPTH + 1) / 2])
+    grip -= slot.rotate([0, 0, 60 * k])
 for sx in (-1, 1):
     for sy in (-1, 1):
         grip -= Manifold.cylinder(H + 1, HOLE / 2, HOLE / 2, 96, True).translate([sx * PITCH / 2, sy * PITCH / 2, 0])
