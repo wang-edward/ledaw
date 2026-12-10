@@ -19,8 +19,12 @@ star = CrossSection([[
     ((R if i % 2 == 0 else R - SPIKE_DEPTH) * math.cos(math.pi * i / SPIKES), (R if i % 2 == 0 else R - SPIKE_DEPTH) * math.sin(math.pi * i / SPIKES))
     for i in range(2 * SPIKES)
 ]])
-twist = math.degrees(H / R)
-knob = Manifold.extrude(star, H, 80, twist) ^ Manifold.extrude(star, H, 80, -twist)
+pitch = 2 * math.pi * R / SPIKES
+rings = CrossSection([[(0, 0)] + [
+    (R if i % 2 == 0 else R - SPIKE_DEPTH, i * pitch / 2)
+    for i in range(int(H / (pitch / 2)) + 2)
+] + [(0, (int(H / (pitch / 2)) + 1) * pitch / 2)]])
+knob = Manifold.extrude(star, H) ^ Manifold.revolve(rings, 4 * SPIKES)
 knob ^= (
     Manifold.cylinder(CHAMFER, R - CHAMFER, R + 0.01, 144)
     + Manifold.cylinder(H - 2 * CHAMFER, R + 0.01, R + 0.01, 144).translate([0, 0, CHAMFER])
