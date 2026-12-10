@@ -95,51 +95,23 @@ pub enum PluginUi {
 
 impl PluginUi {
     pub fn handle_input(&mut self, plugin: &mut Plugin, input: Input) -> Action {
-        match self {
-            Self::Lpf(ui) => {
-                let Plugin::Lpf(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(plugin, input)
-            }
-            Self::Delay(ui) => {
-                let Plugin::Delay(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(plugin, input)
-            }
-            Self::Flanger(ui) => {
-                let Plugin::Flanger(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(plugin, input)
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.handle_input(plugin, input),
+            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.handle_input(plugin, input),
+            (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.handle_input(plugin, input),
+            _ => {
+                debug_assert!(false, "Ui x Plugin mismatch");
+                Action::None
             }
         }
     }
 
     pub fn render<D: RaylibDraw>(&self, plugin: &Plugin, d: &mut D) {
-        match self {
-            Self::Lpf(ui) => {
-                let Plugin::Lpf(plugin) = plugin else {
-                    return;
-                };
-                ui.render(plugin, d)
-            }
-            Self::Delay(ui) => {
-                let Plugin::Delay(plugin) = plugin else {
-                    return;
-                };
-                ui.render(plugin, d)
-            }
-            Self::Flanger(ui) => {
-                let Plugin::Flanger(plugin) = plugin else {
-                    return;
-                };
-                ui.render(plugin, d)
-            }
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.render(plugin, d),
+            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.render(plugin, d),
+            (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.render(plugin, d),
+            _ => debug_assert!(false, "Ui x Plugin mismatch"),
         }
     }
 }
