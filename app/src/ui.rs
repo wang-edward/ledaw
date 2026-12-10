@@ -291,6 +291,9 @@ impl TimelineUi {
                 (Key::Y, Mods::None) if !eng.playing && operator.is_none() => {
                     self.pending = Some(Operator::Yank)
                 }
+                (Key::Y, Mods::None) if matches!(operator, Some(Operator::Yank)) => {
+                    eng.cut(0..midi::Frame::MAX, false)
+                }
                 (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
