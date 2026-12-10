@@ -32,6 +32,11 @@ enum Mode {
     Insert,
 }
 
+enum Operator {
+    Delete,
+    Yank,
+}
+
 #[derive(Clone, Copy)]
 struct BeatFrame {
     center: f32,
@@ -97,7 +102,7 @@ struct TimelineUi {
     frame: BeatFrame,
     bar_width: f32,
     cursor: midi::Frame,
-    delete_pending: bool,
+    pending: Option<Operator>,
     step_size: f32,
     tracks: Vec<TrackUi>,
 }
@@ -201,7 +206,7 @@ impl App {
             },
             Mode::Normal => match input {
                 Input::Press { key: Key::I, .. } => {
-                    self.timeline.delete_pending = false;
+                    self.timeline.pending = None;
                     self.mode = Mode::Insert;
                 }
                 Input::Press { .. } | Input::Turn { .. } => {
@@ -243,7 +248,7 @@ impl TimelineUi {
             },
             bar_width: 4.0,
             cursor: 0,
-            delete_pending: false,
+            pending: None,
             step_size: 4.0,
             tracks,
         }
@@ -274,11 +279,19 @@ impl TimelineUi {
     }
 
     fn handle_input(&mut self, input: Input, eng: &mut Engine) {
-        let deleting =
-            matches!(input, Input::Press { .. }) && std::mem::take(&mut self.delete_pending);
+        let operator = match input {
+            Input::Press { .. } => self.pending.take(),
+            _ => None,
+        };
         match (self.screen, input) {
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
-                (Key::D, Mods::None) if !eng.playing => self.delete_pending = !deleting,
+                (Key::D, Mods::None) if !eng.playing && operator.is_none() => {
+                    self.pending = Some(Operator::Delete)
+                }
+                (Key::Y, Mods::None) if !eng.playing && operator.is_none() => {
+                    self.pending = Some(Operator::Yank)
+                }
+                (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {
@@ -315,11 +328,19 @@ impl TimelineUi {
                         destination = Some(track_end);
                     }
                     if let Some(mut frame) = destination {
-                        if deleting {
-                            eng.delete_range(self.cursor.min(frame)..self.cursor.max(frame));
-                            if key == Key::E {
-                                let step = self.grid_step(eng);
-                                frame = (frame - 1) / step * step;
+                        let range = self.cursor.min(frame)..self.cursor.max(frame);
+                        match operator {
+                            None => {}
+                            Some(Operator::Delete) => {
+                                eng.cut(range, true);
+                                if key == Key::E {
+                                    let step = self.grid_step(eng);
+                                    frame = (frame - 1) / step * step;
+                                }
+                            }
+                            Some(Operator::Yank) => {
+                                eng.cut(range, false);
+                                frame = self.cursor;
                             }
                         }
                         self.cursor = frame;
@@ -355,6 +376,9 @@ impl TimelineUi {
                         self.seek_to_cursor(eng);
                         eng.toggle_play();
                     }
+                }
+                (Key::X, _) if !eng.playing => {
+                    eng.cut(self.cursor..self.cursor + self.grid_step(eng), true)
                 }
                 (Key::Backspace, _) if !eng.playing && !eng.recording => {
                     self.cursor = 0;
@@ -423,8 +447,10 @@ impl TimelineUi {
         match self.screen {
             TimelineScreen::Overview => {
                 d.draw_text("TIMELINE_OVERVIEW", 30, 30, 10, Color::LIGHTGRAY);
-                if self.delete_pending {
-                    d.draw_text("d", 2, 1, 10, Color::RED);
+                match self.pending {
+                    Some(Operator::Delete) => d.draw_text("d", 2, 1, 10, Color::RED),
+                    Some(Operator::Yank) => d.draw_text("y", 2, 1, 10, Color::YELLOW),
+                    None => {}
                 }
                 let w = WIDTH as f32;
                 let num_rows = eng.track_count().min(crate::engine::MAX_TRACKS);
