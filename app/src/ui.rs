@@ -282,17 +282,21 @@ impl TimelineUi {
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {
                     let mut destination = None;
-                    let mut consider = |start: midi::Frame, end: midi::Frame| match key {
-                        Key::B if start < self.cursor => {
-                            destination = Some(start.max(destination.unwrap_or(start)))
+                    let mut track_end = 0;
+                    let mut consider = |start: midi::Frame, end: midi::Frame| {
+                        track_end = track_end.max(end);
+                        match key {
+                            Key::B if start < self.cursor => {
+                                destination = Some(start.max(destination.unwrap_or(start)))
+                            }
+                            Key::W if start > self.cursor => {
+                                destination = Some(start.min(destination.unwrap_or(start)))
+                            }
+                            Key::E if end > self.cursor => {
+                                destination = Some(end.min(destination.unwrap_or(end)))
+                            }
+                            _ => {}
                         }
-                        Key::W if start > self.cursor => {
-                            destination = Some(start.min(destination.unwrap_or(start)))
-                        }
-                        Key::E if end > self.cursor => {
-                            destination = Some(end.min(destination.unwrap_or(end)))
-                        }
-                        _ => {}
                     };
                     if let Some(track) = eng.tracks().get(eng.timeline.active_track) {
                         match &track.source {
@@ -307,6 +311,9 @@ impl TimelineUi {
                                 }
                             }
                         }
+                    }
+                    if key == Key::W && destination.is_none() && self.cursor < track_end {
+                        destination = Some(track_end);
                     }
                     if let Some(mut frame) = destination {
                         if deleting {
