@@ -1,25 +1,15 @@
-//! UI layer — ports the App/Timeline/Track/MidiEditor state machine and rendering from
-//! `project.zig`. All audio state lives in the shared `Engine`; this layer holds only
-//! UI/navigation state (mode, current screen, cursor/zoom, selection) plus the plugin
-//! icon textures, and it locks the engine to read for rendering or to mutate on input.
-//!
-//! The Zig version returned `Op`s up a call stack to be queued onto the audio thread;
-//! under the mutex model we mutate the engine directly while holding the lock.
-//!
-//! Feature-gated behind `ui`.
-
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 
 use raylib::prelude::*;
 
 use crate::audio::Sample;
-use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, TrackSource, create};
 use crate::input::{Input, Key, Mods};
-use crate::instrument::sampler::Sampler;
-use crate::instrument::{Instrument, InstrumentUi};
+use crate::instrument::{Instrument, InstrumentKind};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
+use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind};
+use crate::project::{Id, MAX_PLUGINS, MAX_TRACKS, PluginSlot, Track, TrackSource};
+use crate::session::Session;
 
 pub enum Action {
     None,
@@ -81,7 +71,7 @@ impl Icons {
 }
 
 pub struct App {
-    engine: Arc<Mutex<Engine>>,
+    session: Session,
     icons: Icons,
 
     mode: Mode,
@@ -104,7 +94,6 @@ struct TimelineUi {
     cursor: midi::Frame,
     pending: Option<Operator>,
     step_size: f32,
-    tracks: Vec<TrackUi>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -115,64 +104,30 @@ enum TrackScreen {
     Instrument,
 }
 
-struct TrackUi {
-    source: TrackSourceUi,
+#[derive(Clone)]
+pub(crate) struct TrackUi {
     screen: TrackScreen,
     active_plugin: usize,
     selector_index: usize,
-    plugins: Vec<PluginUi>,
-}
-
-enum TrackSourceUi {
-    Instrument(InstrumentUi),
-    Audio,
-}
-
-impl TrackSourceUi {
-    fn new(source: &TrackSource) -> Self {
-        match source {
-            TrackSource::Instrument { instrument, .. } => {
-                Self::Instrument(InstrumentUi::new(instrument))
-            }
-            TrackSource::Audio { .. } => Self::Audio,
-        }
-    }
-
-    fn matches(&self, source: &TrackSource) -> bool {
-        match (self, source) {
-            (Self::Instrument(ui), TrackSource::Instrument { instrument, .. }) => {
-                ui.matches(instrument)
-            }
-            (Self::Audio, TrackSource::Audio { .. }) => true,
-            _ => false,
-        }
-    }
 }
 
 const HEADER_HEIGHT: i32 = 12;
 const ROW_HEIGHT: i32 = 28;
 
 impl App {
-    pub fn new(engine: Arc<Mutex<Engine>>, icons: Icons) -> Self {
-        let tracks = engine
-            .lock()
-            .unwrap()
-            .tracks()
-            .iter()
-            .map(|track| TrackUi::new(&track.source))
-            .collect();
+    pub fn new(session: Session, icons: Icons) -> Self {
         Self {
-            engine,
+            session,
             icons,
             mode: Mode::Normal,
             octave: 0,
             active_notes: HashMap::new(),
-            timeline: TimelineUi::new(tracks),
+            timeline: TimelineUi::new(),
         }
     }
 
     pub fn handle_input(&mut self, input: Input) {
-        let mut eng = self.engine.lock().unwrap();
+        let eng = &mut self.session;
         match self.mode {
             Mode::Insert => match input {
                 Input::Press {
@@ -202,7 +157,7 @@ impl App {
                         eng.note_off(held);
                     }
                 }
-                Input::Turn { .. } => self.timeline.handle_input(input, &mut eng),
+                Input::Turn { .. } => self.timeline.handle_input(input, eng),
             },
             Mode::Normal => match input {
                 Input::Press { key: Key::I, .. } => {
@@ -210,16 +165,18 @@ impl App {
                     self.mode = Mode::Insert;
                 }
                 Input::Press { .. } | Input::Turn { .. } => {
-                    self.timeline.handle_input(input, &mut eng);
+                    self.timeline.handle_input(input, eng);
                 }
                 Input::Release { .. } => {}
             },
         }
+        self.session.publish();
     }
 
     pub fn render<D: RaylibDraw>(&mut self, d: &mut D) {
-        let eng = self.engine.lock().unwrap();
-        self.timeline.render(d, &eng, &self.icons);
+        self.session.take_input();
+        let eng = &self.session;
+        self.timeline.render(d, eng, &self.icons);
 
         if self.mode == Mode::Insert {
             d.draw_rectangle_lines(0, 0, WIDTH, HEIGHT, Color::PURPLE);
@@ -231,7 +188,7 @@ impl App {
             let beat = frames_to_beats(self.timeline.cursor, eng.bpm(), eng.sample_rate());
             let frame = &self.timeline.frame;
             let x = ((beat - frame.left()) / frame.width() * WIDTH as f32) as i32;
-            let y = HEADER_HEIGHT + eng.timeline.active_track as i32 * ROW_HEIGHT;
+            let y = HEADER_HEIGHT + eng.active_track as i32 * ROW_HEIGHT;
             let width = (self.timeline.step_size / frame.width() * WIDTH as f32) as i32;
             d.draw_rectangle_lines(x, y, width.max(1), ROW_HEIGHT, Color::RED);
         }
@@ -239,7 +196,7 @@ impl App {
 }
 
 impl TimelineUi {
-    fn new(tracks: Vec<TrackUi>) -> Self {
+    fn new() -> Self {
         Self {
             screen: TimelineScreen::Overview,
             frame: BeatFrame {
@@ -250,15 +207,14 @@ impl TimelineUi {
             cursor: 0,
             pending: None,
             step_size: 4.0,
-            tracks,
         }
     }
 
-    fn grid_step(&self, eng: &Engine) -> midi::Frame {
+    fn grid_step(&self, eng: &Session) -> midi::Frame {
         midi::beats_to_frames(self.step_size, eng.bpm(), eng.sample_rate()).max(1)
     }
 
-    fn cursor_focus(&mut self, eng: &Engine) {
+    fn cursor_focus(&mut self, eng: &Session) {
         let beat = frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate());
         if beat < self.frame.left() {
             self.frame.center = beat + self.frame.radius;
@@ -267,18 +223,18 @@ impl TimelineUi {
         }
     }
 
-    fn seek_to_cursor(&mut self, eng: &mut Engine) {
+    fn seek_to_cursor(&mut self, eng: &mut Session) {
         eng.set_playhead(self.cursor);
         self.frame.center = frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate());
     }
 
-    fn cursor_to_playhead(&mut self, eng: &Engine) {
+    fn cursor_to_playhead(&mut self, eng: &Session) {
         let bar = midi::beats_to_frames(self.bar_width, eng.bpm(), eng.sample_rate()).max(1);
-        self.cursor = eng.timeline.playhead / bar * bar;
+        self.cursor = eng.playhead() / bar * bar;
         self.cursor_focus(eng);
     }
 
-    fn handle_input(&mut self, input: Input, eng: &mut Engine) {
+    fn handle_input(&mut self, input: Input, eng: &mut Session) {
         let operator = match input {
             Input::Press { .. } => self.pending.take(),
             _ => None,
@@ -292,7 +248,7 @@ impl TimelineUi {
                     self.pending = Some(Operator::Yank)
                 }
                 (Key::Y, Mods::None) if matches!(operator, Some(Operator::Yank)) => {
-                    let first = match &eng.track(eng.timeline.active_track).source {
+                    let first = match &eng.track(eng.active_track).source {
                         TrackSource::Instrument { clips, .. } => {
                             clips.iter().map(|c| c.start).min()
                         }
@@ -321,7 +277,7 @@ impl TimelineUi {
                         Key::W => track_end = track_end.max(end),
                         _ => {}
                     };
-                    if let Some(track) = eng.tracks().get(eng.timeline.active_track) {
+                    if let Some(track) = eng.tracks().get(eng.active_track) {
                         match &track.source {
                             TrackSource::Instrument { clips, .. } => {
                                 for clip in clips {
@@ -377,13 +333,13 @@ impl TimelineUi {
                     self.cursor_focus(eng);
                 }
                 (Key::J, _) if !eng.recording => {
-                    let at = eng.timeline.active_track;
+                    let at = eng.active_track;
                     if at + 1 < eng.track_count() {
                         eng.set_active_track(at + 1);
                     }
                 }
                 (Key::K, _) if !eng.recording => {
-                    let at = eng.timeline.active_track;
+                    let at = eng.active_track;
                     if at > 0 {
                         eng.set_active_track(at - 1);
                     }
@@ -415,29 +371,19 @@ impl TimelineUi {
                         eng.toggle_record();
                     }
                 }
-                (Key::O, Mods::None) if eng.track_count() < crate::engine::MAX_TRACKS => {
-                    let track = crate::engine::Track::new(TrackSource::Instrument {
-                        instrument: Instrument::Sampler(Sampler::default()),
+                (Key::O, Mods::None) if eng.track_count() < MAX_TRACKS => {
+                    eng.add_track(Track::new(TrackSource::Instrument {
+                        instrument: Instrument::new(InstrumentKind::Sampler),
                         clips: Vec::new(),
-                    });
-                    let track_ui = TrackUi::new(&track.source);
-                    if eng.add_track(track) {
-                        self.tracks.push(track_ui);
-                    }
+                    }));
                 }
-                (Key::O, Mods::Shift) if eng.track_count() < crate::engine::MAX_TRACKS => {
-                    let track = crate::engine::Track::new(TrackSource::Audio { clips: Vec::new() });
-                    let track_ui = TrackUi::new(&track.source);
-                    if eng.add_track(track) {
-                        self.tracks.push(track_ui);
-                    }
+                (Key::O, Mods::Shift) if eng.track_count() < MAX_TRACKS => {
+                    eng.add_track(Track::new(TrackSource::Audio { clips: Vec::new() }));
                 }
                 // TODO #138 remap for pcb
                 (Key::Minus, _) if eng.track_count() > 1 => {
-                    let at = eng.timeline.active_track;
-                    if eng.remove_track(at) {
-                        self.tracks.remove(at);
-                    }
+                    let at = eng.active_track;
+                    eng.remove_track(at);
                 }
                 (Key::RightBracket, _) => self.frame.radius = (self.frame.radius / 2.0).max(2.0),
                 (Key::LeftBracket, _) => self.frame.radius = (self.frame.radius * 2.0).min(128.0),
@@ -453,8 +399,8 @@ impl TimelineUi {
                 self.screen = TimelineScreen::Overview;
             }
             (TimelineScreen::Track, _) => {
-                let at = eng.timeline.active_track;
-                if self.tracks[at].handle_input(input, eng, at) {
+                let at = eng.active_track;
+                if eng.track_mut(at).handle_input(input) {
                     self.screen = TimelineScreen::Overview;
                 }
             }
@@ -462,8 +408,7 @@ impl TimelineUi {
         }
     }
 
-    fn render<D: RaylibDraw>(&mut self, d: &mut D, eng: &Engine, icons: &Icons) {
-        debug_assert_eq!(self.tracks.len(), eng.track_count());
+    fn render<D: RaylibDraw>(&mut self, d: &mut D, eng: &Session, icons: &Icons) {
         match self.screen {
             TimelineScreen::Overview => {
                 d.draw_text("TIMELINE_OVERVIEW", 30, 30, 10, Color::LIGHTGRAY);
@@ -473,8 +418,8 @@ impl TimelineUi {
                     None => {}
                 }
                 let w = WIDTH as f32;
-                let num_rows = eng.track_count().min(crate::engine::MAX_TRACKS);
-                let b = frames_to_beats(eng.timeline.playhead, eng.bpm(), eng.sample_rate());
+                let num_rows = eng.track_count().min(MAX_TRACKS);
+                let b = frames_to_beats(eng.playhead(), eng.bpm(), eng.sample_rate());
 
                 if eng.playing {
                     self.frame.center = b;
@@ -636,94 +581,78 @@ impl TimelineUi {
                 d.draw_text("MIDI_EDITOR", 30, 30, 10, Color::LIGHTGRAY);
             }
             TimelineScreen::Track => {
-                let at = eng.timeline.active_track;
-                self.tracks[at].render(d, eng, icons, at);
+                let at = eng.active_track;
+                eng.track(at).render(d, icons, at);
             }
         }
     }
 }
 
 impl TrackUi {
-    fn new(source: &TrackSource) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
-            source: TrackSourceUi::new(source),
             screen: TrackScreen::Overview,
             active_plugin: 0,
             selector_index: 0,
-            plugins: Vec::new(),
         }
     }
+}
 
-    fn handle_input(&mut self, input: Input, eng: &mut Engine, track_idx: usize) -> bool {
-        debug_assert!(self.source.matches(&eng.track(track_idx).source));
-        debug_assert_eq!(self.plugins.len(), eng.track(track_idx).plugins.len());
-        match (self.screen, input) {
+impl Track {
+    fn handle_input(&mut self, input: Input) -> bool {
+        match (self.ui.screen, input) {
             (TrackScreen::Overview, Input::Press { key, .. }) => {
-                let plugin_count = eng.track(track_idx).plugins.len();
+                let plugin_count = self.plugins.len();
                 match key {
                     Key::Backspace => return true,
-                    Key::A => self.screen = TrackScreen::PluginSelector,
-                    Key::S => self.screen = TrackScreen::Instrument,
-                    Key::Enter if plugin_count > 0 => self.screen = TrackScreen::Plugin,
-                    Key::H if self.active_plugin > 0 => self.active_plugin -= 1,
+                    Key::A => self.ui.screen = TrackScreen::PluginSelector,
+                    Key::S => self.ui.screen = TrackScreen::Instrument,
+                    Key::Enter if plugin_count > 0 => self.ui.screen = TrackScreen::Plugin,
+                    Key::H if self.ui.active_plugin > 0 => self.ui.active_plugin -= 1,
                     Key::L if plugin_count > 0 => {
-                        self.active_plugin = (self.active_plugin + 1).min(plugin_count - 1);
+                        self.ui.active_plugin = (self.ui.active_plugin + 1).min(plugin_count - 1);
                     }
                     _ => {}
                 }
             }
             (TrackScreen::Plugin, _) => {
-                if self.plugins.get(self.active_plugin).is_none() {
-                    return false;
-                }
-                let Some(plugin) = eng.track_mut(track_idx).plugins.get_mut(self.active_plugin)
-                else {
-                    return false;
-                };
-                let Some(ui) = self.plugins.get_mut(self.active_plugin) else {
-                    return false;
-                };
-                if let Action::GoBack = ui.handle_input(plugin, input) {
-                    self.screen = TrackScreen::Overview;
+                if let Some(slot) = self.plugins.get_mut(self.ui.active_plugin)
+                    && let Action::GoBack = slot.plugin.handle_input(input)
+                {
+                    self.ui.screen = TrackScreen::Overview;
                 }
             }
             (TrackScreen::PluginSelector, Input::Press { key, .. }) => match key {
-                Key::Backspace => self.screen = TrackScreen::Overview,
-                Key::K if self.selector_index > 0 => self.selector_index -= 1,
-                Key::J if self.selector_index + 1 < PLUGIN_LIST.len() => {
-                    self.selector_index += 1;
+                Key::Backspace => self.ui.screen = TrackScreen::Overview,
+                Key::K if self.ui.selector_index > 0 => self.ui.selector_index -= 1,
+                Key::J if self.ui.selector_index + 1 < PLUGIN_LIST.len() => {
+                    self.ui.selector_index += 1;
                 }
-                Key::Enter => {
-                    let (plugin, ui) = create(PLUGIN_LIST[self.selector_index]);
-                    if eng.add_plugin(track_idx, plugin) {
-                        self.plugins.push(ui);
-                        self.screen = TrackScreen::Overview;
-                    }
+                Key::Enter if self.plugins.len() < MAX_PLUGINS => {
+                    self.plugins.push(PluginSlot {
+                        id: Id::unique(),
+                        plugin: Plugin::new(PLUGIN_LIST[self.ui.selector_index]),
+                    });
+                    self.ui.screen = TrackScreen::Overview;
                 }
                 _ => {}
             },
-            (TrackScreen::Instrument, _) => {
-                let (TrackSourceUi::Instrument(ui), TrackSource::Instrument { instrument, .. }) =
-                    (&mut self.source, &mut eng.track_mut(track_idx).source)
-                else {
-                    self.screen = TrackScreen::Overview;
-                    return false;
-                };
-                if let Action::GoBack = ui.handle_input(instrument, input) {
-                    self.screen = TrackScreen::Overview;
+            (TrackScreen::Instrument, _) => match &mut self.source {
+                TrackSource::Instrument { instrument, .. } => {
+                    if let Action::GoBack = instrument.handle_input(input) {
+                        self.ui.screen = TrackScreen::Overview;
+                    }
                 }
-            }
+                TrackSource::Audio { .. } => self.ui.screen = TrackScreen::Overview,
+            },
             _ => {}
         }
         false
     }
 
-    fn render<D: RaylibDraw>(&self, d: &mut D, eng: &Engine, icons: &Icons, track_idx: usize) {
-        debug_assert!(self.source.matches(&eng.track(track_idx).source));
-        debug_assert_eq!(self.plugins.len(), eng.track(track_idx).plugins.len());
-        match self.screen {
+    fn render<D: RaylibDraw>(&self, d: &mut D, icons: &Icons, track_idx: usize) {
+        match self.ui.screen {
             TrackScreen::Overview => {
-                let track = eng.track(track_idx);
                 d.draw_rectangle(0, 0, 32, 32, Color::RED);
                 draw_text_centered(d, &track_idx.to_string(), 16, 16, 8, Color::LIGHTGRAY);
 
@@ -734,21 +663,21 @@ impl TrackUi {
                     d.draw_line(0, 64 + i * 32, 128, 64 + i * 32, Color::WHITE);
                 }
 
-                for (i, plugin) in track.plugins.iter().enumerate() {
+                for (i, slot) in self.plugins.iter().enumerate() {
                     let x = (i as i32 % 4) * 32 + 16;
                     let y = (i as i32 / 4) * 32 + 64 + 16;
-                    let kind = plugin.kind();
+                    let kind = slot.plugin.kind();
                     if let Some(tex) = icons.get(kind) {
                         d.draw_texture(tex, x - 8, y - 8, Color::WHITE);
                     }
                     let name = kind.name();
                     let tw = crate::interface::measure_text(name, 10);
                     d.draw_text(name, x - tw / 2, y + 6, 10, Color::WHITE);
-                    if i == self.active_plugin {
+                    if i == self.ui.active_plugin {
                         d.draw_circle(x, y, 5.0, Color::GREEN);
                     }
                 }
-                for i in track.plugins.len()..MAX_PLUGINS {
+                for i in self.plugins.len()..MAX_PLUGINS {
                     let x = (i as i32 % 4) * 32 + 16;
                     let y = (i as i32 / 4) * 32 + 64 + 16;
                     d.draw_circle(x, y, 1.0, Color::RED);
@@ -758,22 +687,14 @@ impl TrackUi {
                 d.draw_text("TRACK", 30, 30, 10, Color::LIGHTGRAY);
             }
             TrackScreen::Plugin => {
-                let track = eng.track(track_idx);
-                if self.plugins.get(self.active_plugin).is_none() {
-                    return;
+                if let Some(slot) = self.plugins.get(self.ui.active_plugin) {
+                    slot.plugin.render(d);
                 }
-                let Some(plugin) = track.plugins.get(self.active_plugin) else {
-                    return;
-                };
-                let Some(ui) = self.plugins.get(self.active_plugin) else {
-                    return;
-                };
-                ui.render(plugin, d);
             }
             TrackScreen::PluginSelector => {
                 for (i, tag) in PLUGIN_LIST.iter().enumerate() {
                     let y = i as i32 * 16;
-                    let color = if i == self.selector_index {
+                    let color = if i == self.ui.selector_index {
                         Color::RED
                     } else {
                         Color::BLUE
@@ -783,12 +704,9 @@ impl TrackUi {
                 }
             }
             TrackScreen::Instrument => {
-                let (TrackSourceUi::Instrument(ui), TrackSource::Instrument { instrument, .. }) =
-                    (&self.source, &eng.track(track_idx).source)
-                else {
-                    return;
-                };
-                ui.render(instrument, d);
+                if let TrackSource::Instrument { instrument, .. } = &self.source {
+                    instrument.render(d);
+                }
             }
         }
     }

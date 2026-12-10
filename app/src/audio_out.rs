@@ -1,10 +1,6 @@
 //! Desktop audio output via cpal. Replaces the libsoundio callback from `main.zig`.
 //! The engine renders mono; we fan it out to every output channel (matching the Zig
 //! behavior of copying the mono block to all channels).
-//!
-//! NOTE (real-time): this locks the shared `Mutex<Engine>` inside the audio callback.
-
-use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -25,7 +21,7 @@ pub fn default_output_sample_rate() -> Result<f32, Box<dyn std::error::Error>> {
 }
 
 /// Start streaming `engine` to the default output device.
-pub fn start(engine: Arc<Mutex<Engine>>) -> Result<AudioOut, Box<dyn std::error::Error>> {
+pub fn start(mut engine: Engine) -> Result<AudioOut, Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -47,10 +43,7 @@ pub fn start(engine: Arc<Mutex<Engine>>) -> Result<AudioOut, Box<dyn std::error:
             }
             let m = &mut mono[..frames];
 
-            match engine.lock() {
-                Ok(mut eng) => eng.process_block(m),
-                Err(_) => m.fill(0.0),
-            }
+            engine.process_block(m);
 
             for (i, frame) in data.chunks_mut(channels).enumerate() {
                 for s in frame.iter_mut() {

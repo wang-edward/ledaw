@@ -10,6 +10,8 @@ pub mod input;
 pub mod instrument;
 pub mod midi;
 pub mod plugin;
+pub mod project;
+pub mod session;
 pub mod theme;
 
 pub mod interface;
@@ -17,27 +19,42 @@ pub mod ui;
 
 #[cfg(test)]
 mod tests {
-    use crate::audio::Context;
-    use crate::engine::MidiClip;
+    use crate::audio::{AudioBuffer, Context};
+    use crate::engine::Engine;
     use crate::instrument::juno::Juno;
     use crate::instrument::sampler::Sampler;
+    use crate::instrument::{Instrument, InstrumentKind};
     use crate::midi;
+    use crate::project::{AudioClip, MidiClip, Project, Track, TrackSource};
+    use crate::session::Session;
 
     const SR: f32 = 48_000.0;
     const BLOCK: usize = 256;
 
+    fn sampler_track() -> Track {
+        Track::new(TrackSource::Instrument {
+            instrument: Instrument::new(InstrumentKind::Sampler),
+            clips: Vec::new(),
+        })
+    }
+
+    fn session(tracks: Vec<Track>) -> (Session, Engine) {
+        Session::new(Project { bpm: 120.0, tracks }, SR)
+    }
+
     #[test]
     fn synth_produces_finite_audio_and_releases() {
         let ctx = Context::new(SR, 120.0);
-        let mut synth = Juno::new();
+        let synth = Juno::new();
+        let mut state = synth.new_state();
         let mut out = vec![0.0; BLOCK];
 
-        synth.note_on(69); // A4
-        synth.note_on(72);
+        state.note_on(69); // A4
+        state.note_on(72);
 
         let mut peak = 0.0f32;
         for _ in 0..50 {
-            synth.process(&ctx, &mut out);
+            synth.process(&mut state, &ctx, &mut out);
             for &s in out.iter() {
                 assert!(s.is_finite(), "non-finite sample");
                 peak = peak.max(s.abs());
@@ -45,25 +62,26 @@ mod tests {
         }
         assert!(peak > 0.0, "synth was silent");
 
-        synth.note_off(69);
-        synth.note_off(72);
+        state.note_off(69);
+        state.note_off(72);
         // run long enough for the 0.6s release to finish
         for _ in 0..(SR as usize / BLOCK + 200) {
-            synth.process(&ctx, &mut out);
+            synth.process(&mut state, &ctx, &mut out);
         }
-        assert!(synth.is_idle(), "voices never returned to idle");
+        assert!(state.is_idle(), "voices never returned to idle");
     }
 
     #[test]
     fn sampler_produces_audio() {
         let ctx = Context::new(SR, 120.0);
-        let mut sampler = Sampler::default();
+        let sampler = Sampler::default();
+        let mut state = sampler.new_state();
         let mut out = vec![0.0; BLOCK];
 
-        sampler.note_on(60);
+        state.note_on(60);
         let mut peak = 0.0f32;
         for _ in 0..400 {
-            sampler.process(&ctx, &mut out);
+            sampler.process(&mut state, &ctx, &mut out);
             peak = peak.max(out.iter().fold(0.0, |peak, sample| peak.max(sample.abs())));
         }
 
@@ -73,17 +91,10 @@ mod tests {
 
     #[test]
     fn engine_clears_released_sampler_audio() {
-        use crate::engine::{Engine, Track, TrackSource};
-        use crate::instrument::Instrument;
-
-        let mut engine = Engine::new(SR, 120.0);
-        engine.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
-            clips: Vec::new(),
-        }));
+        let (mut session, mut engine) = session(vec![sampler_track()]);
         let mut out = vec![0.0; BLOCK];
 
-        engine.note_on(60);
+        session.note_on(60);
         let mut peak = 0.0f32;
         for _ in 0..400 {
             engine.process_block(&mut out);
@@ -91,84 +102,73 @@ mod tests {
         }
         assert!(peak > 0.0);
 
-        engine.note_off(60);
+        session.note_off(60);
         engine.process_block(&mut out);
         assert!(out.iter().all(|sample| *sample == 0.0));
     }
 
     #[test]
     fn recording_preview_shows_completed_and_held_notes() {
-        use crate::engine::{Engine, Track, TrackSource};
-        use crate::instrument::Instrument;
-
-        let mut engine = Engine::new(SR, 120.0);
-        engine.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
-            clips: Vec::new(),
-        }));
+        let (mut session, mut engine) = session(vec![sampler_track()]);
         let record_start = 4 * BLOCK as u64;
-        engine.set_playhead(record_start);
-        engine.toggle_record();
-        assert!(engine.is_recording_track(0));
+        session.set_playhead(record_start);
+        session.toggle_record();
+        assert!(session.is_recording_track(0));
 
-        engine.note_on(60);
+        session.note_on(60);
         let mut out = vec![0.0; BLOCK];
         engine.process_block(&mut out);
 
-        let preview: Vec<_> = engine.recording_preview_notes().collect();
+        let preview: Vec<_> = session.recording_preview_notes().collect();
         assert_eq!(preview.len(), 1);
         assert_eq!(preview[0].start, record_start);
         assert_eq!(preview[0].end, record_start + BLOCK as u64);
         assert_eq!(preview[0].note, 60);
 
-        engine.note_off(60);
-        let preview: Vec<_> = engine.recording_preview_notes().collect();
+        session.note_off(60);
+        let preview: Vec<_> = session.recording_preview_notes().collect();
         assert_eq!(preview.len(), 1);
         assert_eq!(preview[0].end, record_start + BLOCK as u64);
 
-        engine.toggle_record();
-        assert!(!engine.is_recording_track(0));
-        assert_eq!(engine.recording_preview_notes().count(), 0);
+        session.toggle_record();
+        assert!(!session.is_recording_track(0));
+        assert_eq!(session.recording_preview_notes().count(), 0);
     }
 
     #[test]
     fn audio_clip_plays_only_while_transport_runs() {
-        use crate::audio::AudioBuffer;
-        use crate::engine::{AudioClip, Engine, Track, TrackSource};
-
         let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/perfect.wav"));
-        let mut engine = Engine::new(SR, 120.0);
-        engine.add_track(Track::new(TrackSource::Audio {
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Audio {
             clips: vec![AudioClip::new(0, audio)],
-        }));
+        })]);
         let mut out = vec![0.0; BLOCK];
 
         engine.process_block(&mut out);
         assert!(out.iter().all(|sample| *sample == 0.0));
 
-        engine.toggle_play();
+        session.toggle_play();
         engine.process_block(&mut out);
         assert!(out.iter().any(|sample| *sample != 0.0));
     }
 
     #[test]
     fn audio_recording_commits_to_the_starting_track() {
-        use crate::engine::{Engine, Track, TrackSource};
-        use crate::instrument::Instrument;
+        let (mut session, _engine) = session(vec![
+            Track::new(TrackSource::Audio { clips: Vec::new() }),
+            sampler_track(),
+        ]);
 
-        let mut engine = Engine::new(SR, 120.0);
-        engine.add_track(Track::new(TrackSource::Audio { clips: Vec::new() }));
-        engine.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
-            clips: Vec::new(),
-        }));
+        session.toggle_record();
+        session.set_active_track(1);
+        {
+            let input = session.input();
+            let mut input = input.lock().unwrap();
+            input.sample_rate = 44_100.0;
+            input.samples.extend([0.0, 0.5]);
+        }
+        session.toggle_record();
 
-        engine.toggle_record();
-        engine.set_active_track(1);
-        engine.record_audio_input(&[0.25, -0.25, 0.5, 0.5], 2, 44_100.0, |sample| *sample);
-        engine.toggle_record();
-
-        let TrackSource::Audio { clips } = &engine.track(0).source else {
+        let TrackSource::Audio { clips } = &session.track(0).source else {
             panic!("recording destination was not an audio track");
         };
         assert_eq!(clips.len(), 1);
@@ -179,20 +179,14 @@ mod tests {
 
     #[test]
     fn midi_take_owns_clip_relative_notes() {
-        use crate::engine::{Engine, Track, TrackSource};
-        use crate::instrument::Instrument;
-        let mut engine = Engine::new(SR, 120.0);
-        engine.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
-            clips: Vec::new(),
-        }));
-        engine.set_playhead(500);
-        engine.toggle_record();
+        let (mut session, mut engine) = session(vec![sampler_track()]);
+        session.set_playhead(500);
+        session.toggle_record();
         engine.process_block(&mut [0.0; 10]);
-        engine.note_on(60);
+        session.note_on(60);
         engine.process_block(&mut [0.0; 90]);
-        engine.toggle_play();
-        let TrackSource::Instrument { clips, .. } = &engine.track(0).source else {
+        session.toggle_play();
+        let TrackSource::Instrument { clips, .. } = &session.track(0).source else {
             unreachable!()
         };
         assert_eq!(clips.len(), 1);
@@ -213,9 +207,9 @@ mod tests {
 
     #[test]
     fn engine_two_track_demo_renders() {
-        use crate::engine::{Engine, PluginKind, Track, TrackSource, create};
-        use crate::instrument::Instrument;
         use crate::midi::{Note, beats_to_frames};
+        use crate::plugin::{Plugin, PluginKind};
+        use crate::project::{Id, PluginSlot};
         let sr = SR;
         let mk = |b0: f32, b1: f32, n: u8| Note {
             start: beats_to_frames(b0, 120.0, sr),
@@ -224,49 +218,43 @@ mod tests {
         };
         let lead = [mk(0.0, 0.9, 60), mk(1.0, 1.9, 67), mk(2.0, 2.9, 69)];
         let bass = [mk(0.0, 2.0, 48), mk(2.0, 4.0, 43)];
+        let slot = |kind| PluginSlot {
+            id: Id::unique(),
+            plugin: Plugin::new(kind),
+        };
 
-        let mut eng = Engine::new(sr, 120.0);
-        eng.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
+        let mut lead_track = Track::new(TrackSource::Instrument {
+            instrument: Instrument::new(InstrumentKind::Sampler),
             clips: vec![MidiClip {
                 start: 0,
                 length: lead.iter().map(|n| n.end).max().unwrap(),
                 notes: lead.to_vec(),
             }],
-        }));
-        eng.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
+        });
+        lead_track.plugins.push(slot(PluginKind::Lpf));
+        let mut bass_track = Track::new(TrackSource::Instrument {
+            instrument: Instrument::new(InstrumentKind::Sampler),
             clips: vec![MidiClip {
                 start: 0,
                 length: bass.iter().map(|n| n.end).max().unwrap(),
                 notes: bass.to_vec(),
             }],
-        }));
-        let (lpf, _) = create(PluginKind::Lpf);
-        let (delay, _) = create(PluginKind::Delay);
-        let (flanger, _) = create(PluginKind::Flanger);
-        eng.add_plugin(0, lpf);
-        eng.add_plugin(1, delay);
-        eng.add_plugin(1, flanger);
-        assert_eq!(eng.track_count(), 2);
+        });
+        bass_track.plugins.push(slot(PluginKind::Delay));
+        bass_track.plugins.push(slot(PluginKind::Flanger));
+        let (mut session, mut engine) = session(vec![lead_track, bass_track]);
+        assert_eq!(session.track_count(), 2);
 
-        eng.toggle_play();
+        session.toggle_play();
         let mut peak = 0.0f32;
         for _ in 0..400 {
-            let out = ctx_block();
-            // use engine-owned ctx via process_block
             let mut buf = vec![0.0f32; BLOCK];
-            eng.process_block(&mut buf);
+            engine.process_block(&mut buf);
             for &s in &buf {
                 assert!(s.is_finite());
                 peak = peak.max(s.abs());
             }
-            let _ = out;
         }
         assert!(peak > 0.0, "demo timeline produced silence");
-    }
-
-    fn ctx_block() -> usize {
-        BLOCK
     }
 }

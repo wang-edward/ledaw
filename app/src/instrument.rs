@@ -8,117 +8,84 @@ use raylib::prelude::*;
 use crate::audio::{Context, Sample};
 use crate::input::Input;
 use crate::ui::Action;
-use juno::{Juno, JunoUi};
-use sampler::{Sampler, SamplerUi};
+use juno::{Juno, JunoState, JunoUi};
+use sampler::{Sampler, SamplerState, SamplerUi};
 
 pub enum InstrumentKind {
     Juno,
     Sampler,
 }
 
+#[derive(Clone)]
 pub enum Instrument {
-    Juno(Juno),
-    Sampler(Sampler),
+    Juno(Juno, JunoUi),
+    Sampler(Sampler, SamplerUi),
 }
 
-pub fn create(kind: InstrumentKind) -> (Instrument, InstrumentUi) {
-    match kind {
-        InstrumentKind::Juno => (
-            Instrument::Juno(Juno::new()),
-            InstrumentUi::Juno(JunoUi::new()),
-        ),
-        InstrumentKind::Sampler => (
-            Instrument::Sampler(Sampler::default()),
-            InstrumentUi::Sampler(SamplerUi::new()),
-        ),
-    }
+pub enum InstrumentState {
+    Juno(JunoState),
+    Sampler(SamplerState),
 }
 
 impl Instrument {
-    pub fn process(&mut self, ctx: &Context, out: &mut [Sample]) {
-        match self {
-            Instrument::Juno(x) => x.process(ctx, out),
-            Instrument::Sampler(x) => x.process(ctx, out),
+    pub fn new(kind: InstrumentKind) -> Self {
+        match kind {
+            InstrumentKind::Juno => Self::Juno(Juno::new(), JunoUi::new()),
+            InstrumentKind::Sampler => Self::Sampler(Sampler::default(), SamplerUi::new()),
         }
     }
 
+    pub fn new_state(&self) -> InstrumentState {
+        match self {
+            Self::Juno(juno, _) => InstrumentState::Juno(juno.new_state()),
+            Self::Sampler(sampler, _) => InstrumentState::Sampler(sampler.new_state()),
+        }
+    }
+
+    pub fn process(&self, state: &mut InstrumentState, ctx: &Context, out: &mut [Sample]) {
+        match (self, state) {
+            (Self::Juno(juno, _), InstrumentState::Juno(state)) => juno.process(state, ctx, out),
+            (Self::Sampler(sampler, _), InstrumentState::Sampler(state)) => {
+                sampler.process(state, ctx, out)
+            }
+            _ => unreachable!("an instrument's state is created from that instrument"),
+        }
+    }
+
+    pub fn handle_input(&mut self, input: Input) -> Action {
+        match self {
+            Self::Juno(juno, ui) => ui.handle_input(juno, input),
+            Self::Sampler(sampler, ui) => ui.handle_input(sampler, input),
+        }
+    }
+
+    pub fn render<D: RaylibDraw>(&self, d: &mut D) {
+        match self {
+            Self::Juno(juno, ui) => ui.render(juno, d),
+            Self::Sampler(sampler, ui) => ui.render(sampler, d),
+        }
+    }
+}
+
+impl InstrumentState {
     pub fn note_on(&mut self, note: u8) {
         match self {
-            Instrument::Juno(x) => x.note_on(note),
-            Instrument::Sampler(x) => x.note_on(note),
+            Self::Juno(x) => x.note_on(note),
+            Self::Sampler(x) => x.note_on(note),
         }
     }
 
     pub fn note_off(&mut self, note: u8) {
         match self {
-            Instrument::Juno(x) => x.note_off(note),
-            Instrument::Sampler(x) => x.note_off(note),
+            Self::Juno(x) => x.note_off(note),
+            Self::Sampler(x) => x.note_off(note),
         }
     }
 
     pub fn all_notes_off(&mut self) {
         match self {
-            Instrument::Juno(x) => x.all_notes_off(),
-            Instrument::Sampler(x) => x.all_notes_off(),
-        }
-    }
-}
-
-pub enum InstrumentUi {
-    Juno(JunoUi),
-    Sampler(SamplerUi),
-}
-
-impl InstrumentUi {
-    pub fn new(instrument: &Instrument) -> Self {
-        match instrument {
-            Instrument::Juno(_) => Self::Juno(JunoUi::new()),
-            Instrument::Sampler(_) => Self::Sampler(SamplerUi::new()),
-        }
-    }
-
-    pub fn matches(&self, instrument: &Instrument) -> bool {
-        matches!(
-            (self, instrument),
-            (Self::Juno(_), Instrument::Juno(_)) | (Self::Sampler(_), Instrument::Sampler(_))
-        )
-    }
-
-    pub fn handle_input(&mut self, instrument: &mut Instrument, input: Input) -> Action {
-        match self {
-            Self::Juno(ui) => {
-                let Instrument::Juno(instrument) = instrument else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(instrument, input)
-            }
-            Self::Sampler(ui) => {
-                let Instrument::Sampler(instrument) = instrument else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(instrument, input)
-            }
-        }
-    }
-
-    pub fn render<D: RaylibDraw>(&self, instrument: &Instrument, d: &mut D) {
-        match self {
-            Self::Juno(ui) => {
-                let Instrument::Juno(instrument) = instrument else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return;
-                };
-                ui.render(instrument, d);
-            }
-            Self::Sampler(ui) => {
-                let Instrument::Sampler(instrument) = instrument else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return;
-                };
-                ui.render(instrument, d);
-            }
+            Self::Juno(x) => x.all_notes_off(),
+            Self::Sampler(x) => x.all_notes_off(),
         }
     }
 }
