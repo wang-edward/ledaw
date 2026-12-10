@@ -112,13 +112,10 @@ jobs:
         with:
           shared-key: ci
 
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-mutants
-
       - name: mutants
         shell: bash
         run: |
+          command -v cargo-mutants || cargo install cargo-mutants --locked
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git diff origin/${{ github.base_ref }}...HEAD > pr.diff
           cargo mutants -p ledaw --in-diff pr.diff
