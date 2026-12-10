@@ -276,10 +276,10 @@ pub struct Flanger {
     buffer: Vec<Sample>,
     write_pos: usize,
     lfo_phase: f32,
-    pub rate: Param,
-    pub depth: Param,
+    pub rate: Param,  // Hz
+    pub depth: Param, // ms
     pub feedback: Param,
-    pub mix: Param,
+    pub mix: Param, // [0, 1]
 }
 
 impl Flanger {
