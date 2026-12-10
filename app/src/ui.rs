@@ -217,6 +217,13 @@ impl App {
         if eng.recording {
             d.draw_rectangle_lines(1, 1, WIDTH - 2, HEIGHT - 2, Color::RED);
         }
+        if self.timeline.screen == TimelineScreen::Overview && !eng.playing && !eng.recording {
+            let beat = frames_to_beats(self.timeline.cursor, eng.bpm(), eng.sample_rate());
+            let frame = &self.timeline.frame;
+            let x = ((beat - frame.left()) / frame.width() * WIDTH as f32) as i32;
+            let y = HEADER_HEIGHT + eng.timeline.active_track as i32 * ROW_HEIGHT;
+            d.draw_line(x, y, x, y + ROW_HEIGHT - 1, Color::RED);
+        }
     }
 }
 
@@ -546,21 +553,10 @@ impl TimelineUi {
                     }
                 }
 
-                let row = eng.timeline.active_track as i32;
-                let y = row * ROW_HEIGHT + HEADER_HEIGHT;
-
                 if self.frame.left() < b && b < self.frame.right() {
                     let pct = (b - self.frame.left()) / self.frame.width();
                     let x = (pct * w) as i32;
                     d.draw_line(x, HEADER_HEIGHT, x, HEIGHT, Color::WHITE);
-                }
-
-                if !eng.playing && !eng.recording {
-                    let lp = (frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate())
-                        - self.frame.left())
-                        / self.frame.width();
-                    let x = (lp * w) as i32;
-                    d.draw_line(x, y, x, y + ROW_HEIGHT - 1, Color::ORANGE);
                 }
             }
             TimelineScreen::MidiEditor => {
