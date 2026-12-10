@@ -31,6 +31,11 @@ cargo flame ledaw          # profile the desktop app while you use it
 cargo flame fuzz -- 1      # profile fuzz seed 1
 ```
 
+mutation test (needs `cargo install cargo-mutants`; lists code changes no test notices)
+```sh
+cargo mutants -p ledaw
+```
+
 ## Firmware
 
 see [`firmware/README.md`](firmware/README.md) for flashing the rp2350.

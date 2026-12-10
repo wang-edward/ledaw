@@ -1,0 +1,2 @@
+exclude_globs = ["app/src/hw.rs", "app/src/main.rs", "app/src/bin/fuzz.rs", "app/src/audio_in.rs", "app/src/audio_out.rs"]
+additional_cargo_test_args = ["--lib", "--", "--skip", "overlapping_clips_add_up", "--skip", "playing_from_mid_note_sounds"]
