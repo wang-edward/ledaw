@@ -28,7 +28,7 @@ mod tests {
     use crate::engine::Engine;
     use crate::input::{Input, Mods, POLL_KEYS};
     use crate::instrument::juno::Juno;
-    use crate::instrument::sampler::Sampler;
+    use crate::instrument::sampler::{Sampler, SamplerUi};
     use crate::instrument::{Instrument, InstrumentKind};
     use crate::midi::{self, Note};
     use crate::project::{AudioClip, MidiClip, Project, Track, TrackSource};
@@ -271,18 +271,21 @@ mod tests {
         Audio(Vec<AudioClip>),
     }
 
-    fn clips() -> impl Strategy<Value = Clips> {
-        let note = (0..1200u64, 1..500u64, 0..128u8).prop_map(|(start, length, note)| Note {
+    fn midi_clip(notes: std::ops::Range<usize>) -> impl Strategy<Value = MidiClip> {
+        let note = (0..1200u64, 1..500u64, 60..62u8).prop_map(|(start, length, note)| Note {
             start,
             end: start + length,
             note,
         });
-        let midi =
-            (0..2000u64, 1..1000u64, vec(note, 0..6)).prop_map(|(start, length, notes)| MidiClip {
-                start,
-                length,
-                notes,
-            });
+        (0..2000u64, 1..1000u64, vec(note, notes)).prop_map(|(start, length, notes)| MidiClip {
+            start,
+            length,
+            notes,
+        })
+    }
+
+    fn clips() -> impl Strategy<Value = Clips> {
+        let midi = midi_clip(0..6);
         let audio = (
             0..2000u64,
             1..1000usize,
@@ -345,6 +348,25 @@ mod tests {
         session(vec![Track::new(source)])
     }
 
+    fn render(
+        instrument: Instrument,
+        clips: Vec<MidiClip>,
+        seek: midi::Frame,
+        blocks: usize,
+    ) -> Vec<f32> {
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+            instrument,
+            clips,
+        })]);
+        session.set_playhead(seek);
+        session.toggle_play();
+        let mut out = vec![0.0; blocks * BLOCK];
+        for block in out.chunks_mut(BLOCK) {
+            engine.process_block(block);
+        }
+        out
+    }
+
     fn input() -> impl Strategy<Value = Input> {
         let key = prop::sample::select(POLL_KEYS.to_vec());
         let mods = prop::sample::select(vec![Mods::None, Mods::Shift, Mods::Meta, Mods::ShiftMeta]);
@@ -365,6 +387,34 @@ mod tests {
                 app.handle_input(input);
                 engine.process_block(&mut [0.0; 64]);
             }
+        }
+
+        #[test]
+        fn overlapping_clips_add_up(a in midi_clip(0..4), b in midi_clip(0..4)) {
+            let ones = Instrument::Sampler(
+                Sampler::new(AudioBuffer {
+                    samples: vec![1.0; SR as usize],
+                    sample_rate: SR,
+                }),
+                SamplerUi::new(),
+            );
+            let both = render(ones.clone(), vec![a.clone(), b.clone()], 0, 20);
+            let a = render(ones.clone(), vec![a], 0, 20);
+            let b = render(ones, vec![b], 0, 20);
+            for (i, sample) in both.iter().enumerate() {
+                prop_assert!((sample - (a[i] + b[i])).abs() < 1e-4, "frame {} (#184)", i);
+            }
+        }
+
+        #[test]
+        fn playing_from_mid_note_sounds(clip in midi_clip(1..4), block in 0..12u64) {
+            let seek = block * BLOCK as u64;
+            prop_assume!(clip.notes.iter().any(|note| {
+                clip.start + note.start <= seek
+                    && seek + BLOCK as u64 <= clip.start + note.end.min(clip.length)
+            }));
+            let out = render(Instrument::new(InstrumentKind::Juno), vec![clip], seek, 2);
+            prop_assert!(out.iter().any(|sample| *sample != 0.0), "silent (#185)");
         }
 
         #[test]
