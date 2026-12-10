@@ -216,6 +216,14 @@ impl Engine {
         self.recording && self.recording_track == Some(track_idx)
     }
 
+    pub fn recording_preview_audio(&self) -> (Frame, &[Sample], f32) {
+        (
+            self.record_start,
+            &self.audio_record_buffer,
+            self.audio_record_sample_rate,
+        )
+    }
+
     pub fn recording_preview_notes(&self) -> impl Iterator<Item = Note> + '_ {
         let held_notes = self
             .held_notes

@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use raylib::prelude::*;
 
+use crate::audio::Sample;
 use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, TrackSource, create};
 use crate::input::{Input, Key, Mods};
 use crate::instrument::sampler::Sampler;
@@ -457,6 +458,10 @@ impl TimelineUi {
                     bar_pos += self.bar_width;
                 }
 
+                let frame_at = |x: i32| {
+                    let beat = self.frame.left() + x as f32 / w * self.frame.width();
+                    midi::beats_to_frames(beat, eng.bpm(), eng.sample_rate())
+                };
                 let visible_span = |start, end| {
                     let beat = |frame| frames_to_beats(frame, eng.bpm(), eng.sample_rate());
                     let (left, right) = (beat(start), beat(end));
@@ -520,8 +525,6 @@ impl TimelineUi {
                                 else {
                                     continue;
                                 };
-                                let center = row_y + ROW_HEIGHT / 2;
-                                let amplitude = ROW_HEIGHT / 2 - 3;
 
                                 d.draw_rectangle(
                                     x1,
@@ -530,39 +533,38 @@ impl TimelineUi {
                                     ROW_HEIGHT - 1,
                                     Color::new(0, 82, 172, 128),
                                 );
-                                let samples_per_pixel = self.frame.width() * 60.0 / eng.bpm()
-                                    * clip.audio.sample_rate
-                                    / WIDTH as f32;
 
                                 let ratio = clip.audio.sample_rate / eng.sample_rate();
                                 let last =
                                     clip.sample_index(clip.end(eng.sample_rate()) - 1, ratio);
                                 let samples =
                                     &clip.audio.samples[..(last + 1).min(clip.audio.samples.len())];
-                                for x in x1..x2 {
-                                    let beat = self.frame.left()
-                                        + x as f32 / WIDTH as f32 * self.frame.width();
-
-                                    let frame =
-                                        midi::beats_to_frames(beat, eng.bpm(), eng.sample_rate());
-
-                                    let start_idx =
-                                        clip.sample_index(frame, ratio).min(samples.len() - 1);
-                                    let end_idx = (start_idx as f32 + samples_per_pixel) as usize;
-                                    let end_idx = end_idx.max(start_idx + 1).min(samples.len());
-
-                                    let (min, max) = samples[start_idx..end_idx]
-                                        .iter()
-                                        .fold((0.0f32, 0.0f32), |(min, max), sample| {
-                                            (min.min(*sample), max.max(*sample))
-                                        });
-
-                                    let top = center - (max * amplitude as f32) as i32;
-                                    let bottom = center - (min * amplitude as f32) as i32;
-
-                                    d.draw_line(x, top, x, bottom, Color::WHITE);
-                                }
+                                draw_waveform(d, x1..x2, row_y, samples, |x| {
+                                    clip.sample_index(frame_at(x), ratio)
+                                });
                             }
+                        }
+                    }
+
+                    if eng.is_recording_track(i)
+                        && let TrackSource::Audio { .. } = eng.track(i).source
+                    {
+                        let (start, samples, sample_rate) = eng.recording_preview_audio();
+                        let ratio = sample_rate / eng.sample_rate();
+                        let end = start + (samples.len() as f32 / ratio) as midi::Frame;
+                        if !samples.is_empty()
+                            && let Some((x1, x2)) = visible_span(start, end)
+                        {
+                            d.draw_rectangle(
+                                x1,
+                                row_y + 1,
+                                x2 - x1,
+                                ROW_HEIGHT - 2,
+                                Color::new(172, 0, 0, 80),
+                            );
+                            draw_waveform(d, x1..x2, row_y, samples, |x| {
+                                (frame_at(x).saturating_sub(start) as f32 * ratio) as usize
+                            });
                         }
                     }
 
@@ -743,5 +745,35 @@ impl TrackUi {
                 ui.render(instrument, d);
             }
         }
+    }
+}
+
+const WAVEFORM_DB_RANGE: f32 = 60.0;
+
+fn draw_waveform<D: RaylibDraw>(
+    d: &mut D,
+    xs: std::ops::Range<i32>,
+    row_y: i32,
+    samples: &[Sample],
+    sample_index_at: impl Fn(i32) -> usize,
+) {
+    debug_assert!(!samples.is_empty());
+    let center = row_y + ROW_HEIGHT / 2;
+    let amplitude = (ROW_HEIGHT / 2 - 3) as f32;
+    for x in xs {
+        let start_idx = sample_index_at(x).min(samples.len() - 1);
+        let end_idx = sample_index_at(x + 1).clamp(start_idx + 1, samples.len());
+        let peak = samples[start_idx..end_idx]
+            .iter()
+            .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+        let height = match peak > 0.0 {
+            true => {
+                let db = 20.0 * peak.log10();
+                let level = ((db + WAVEFORM_DB_RANGE) / WAVEFORM_DB_RANGE).clamp(0.0, 1.0);
+                ((level * amplitude) as i32).max(1)
+            }
+            false => 0,
+        };
+        d.draw_line(x, center - height, x, center + height, Color::WHITE);
     }
 }
