@@ -352,11 +352,20 @@ impl TimelineUi {
                 }
                 (Key::H | Key::L, _) if !eng.playing => {
                     let step = self.grid_step(eng);
-                    self.cursor = if key == Key::H {
+                    let frame = if key == Key::H {
                         self.cursor.saturating_sub(1) / step * step
                     } else {
                         (self.cursor / step + 1) * step
                     };
+                    let range = self.cursor.min(frame)..self.cursor.max(frame) + step;
+                    match operator {
+                        None => self.cursor = frame,
+                        Some(Operator::Delete) => {
+                            eng.cut(range, true);
+                            self.cursor = self.cursor.min(frame);
+                        }
+                        Some(Operator::Yank) => eng.cut(range, false),
+                    }
                     self.cursor_focus(eng);
                 }
                 (Key::J, _) if !eng.recording => {
