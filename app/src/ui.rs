@@ -183,11 +183,11 @@ impl App {
         match self.mode {
             Mode::Insert => match input {
                 Input::Press {
-                    key: Key::LeftShift | Key::RightShift,
+                    key: Key::LeftShift,
                     ..
                 } => self.octave = (self.octave + 1).min(4),
                 Input::Press {
-                    key: Key::LeftSuper | Key::RightSuper,
+                    key: Key::LeftSuper,
                     ..
                 } => self.octave = (self.octave - 1).max(-4),
                 Input::Press { key, .. } => match interface::key_to_midi(key) {
