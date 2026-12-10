@@ -26,12 +26,14 @@ mod tests {
 
     use crate::audio::{AudioBuffer, Context};
     use crate::engine::Engine;
+    use crate::input::{Input, Mods, POLL_KEYS};
     use crate::instrument::juno::Juno;
     use crate::instrument::sampler::Sampler;
     use crate::instrument::{Instrument, InstrumentKind};
     use crate::midi::{self, Note};
     use crate::project::{AudioClip, MidiClip, Project, Track, TrackSource};
     use crate::session::Session;
+    use crate::ui::{App, Icons};
 
     const SR: f32 = 48_000.0;
     const BLOCK: usize = 256;
@@ -343,7 +345,28 @@ mod tests {
         session(vec![Track::new(source)])
     }
 
+    fn input() -> impl Strategy<Value = Input> {
+        let key = prop::sample::select(POLL_KEYS.to_vec());
+        let mods = prop::sample::select(vec![Mods::None, Mods::Shift, Mods::Meta, Mods::ShiftMeta]);
+        prop_oneof![
+            3 => (key.clone(), mods.clone()).prop_map(|(key, mods)| Input::Press { key, mods }),
+            1 => (key, mods).prop_map(|(key, mods)| Input::Release { key, mods }),
+            1 => (0..4usize, prop_oneof![Just(-1i16), Just(1)])
+                .prop_map(|(knob, delta)| Input::Turn { knob, delta }),
+        ]
+    }
+
     proptest! {
+        #[test]
+        fn random_keys_dont_crash(clips in clips(), inputs in vec(input(), 0..200)) {
+            let (session, mut engine) = clip_session(clips);
+            let mut app = App::new(session, Icons::default());
+            for input in inputs {
+                app.handle_input(input);
+                engine.process_block(&mut [0.0; 64]);
+            }
+        }
+
         #[test]
         fn yank_changes_nothing(
             clips in clips(),

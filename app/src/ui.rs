@@ -44,6 +44,7 @@ impl BeatFrame {
     }
 }
 
+#[derive(Default)]
 pub struct Icons {
     map: HashMap<&'static str, Texture2D>,
 }

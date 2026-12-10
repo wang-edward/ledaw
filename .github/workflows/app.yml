@@ -95,6 +95,9 @@ jobs:
             xvfb-run -a target/debug/fuzz "$seed"
           done
 
+      - name: proptest
+        run: PROPTEST_CASES=10000 cargo test -p ledaw --lib
+
   line_count:
     runs-on: ubuntu-latest
     steps:
