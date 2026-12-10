@@ -96,6 +96,7 @@ struct TimelineUi {
     frame: BeatFrame,
     bar_width: f32,
     cursor: midi::Frame,
+    delete_pending: bool,
     step_size: f32,
     tracks: Vec<TrackUi>,
 }
@@ -198,7 +199,10 @@ impl App {
                 Input::Turn { .. } => self.timeline.handle_input(input, &mut eng),
             },
             Mode::Normal => match input {
-                Input::Press { key: Key::I, .. } => self.mode = Mode::Insert,
+                Input::Press { key: Key::I, .. } => {
+                    self.timeline.delete_pending = false;
+                    self.mode = Mode::Insert;
+                }
                 Input::Press { .. } | Input::Turn { .. } => {
                     self.timeline.handle_input(input, &mut eng);
                 }
@@ -238,6 +242,7 @@ impl TimelineUi {
             },
             bar_width: 4.0,
             cursor: 0,
+            delete_pending: false,
             step_size: 4.0,
             tracks,
         }
@@ -264,8 +269,11 @@ impl TimelineUi {
     }
 
     fn handle_input(&mut self, input: Input, eng: &mut Engine) {
+        let deleting =
+            matches!(input, Input::Press { .. }) && std::mem::take(&mut self.delete_pending);
         match (self.screen, input) {
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
+                (Key::D, Mods::None) if !eng.playing => self.delete_pending = !deleting,
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {
@@ -297,7 +305,17 @@ impl TimelineUi {
                         }
                     }
                     if let Some(frame) = destination {
-                        self.cursor = frame;
+                        if deleting {
+                            let start = self.cursor.min(frame);
+                            let end = self.cursor.max(frame);
+                            let rate = eng.sample_rate();
+                            eng.track_mut(eng.timeline.active_track)
+                                .source
+                                .delete_range(start..end, rate);
+                            self.cursor = start;
+                        } else {
+                            self.cursor = frame;
+                        }
                         self.cursor_focus(eng);
                     }
                 }
@@ -397,6 +415,9 @@ impl TimelineUi {
         match self.screen {
             TimelineScreen::Overview => {
                 d.draw_text("TIMELINE_OVERVIEW", 30, 30, 10, Color::LIGHTGRAY);
+                if self.delete_pending {
+                    d.draw_text("d", 2, 1, 10, Color::RED);
+                }
                 let w = WIDTH as f32;
                 let num_rows = eng.track_count().min(crate::engine::MAX_TRACKS);
                 let b = frames_to_beats(eng.timeline.playhead, eng.bpm(), eng.sample_rate());
@@ -529,6 +550,10 @@ impl TimelineUi {
                                     * clip.audio.sample_rate
                                     / WIDTH as f32;
 
+                                let last_frame = clip.source_frame(clip.end(eng.sample_rate()) - 1);
+                                let last_idx = (last_frame as f32 * clip.audio.sample_rate
+                                    / eng.sample_rate())
+                                    as usize;
                                 for x in x1..x2 {
                                     let beat = self.frame.left()
                                         + x as f32 / WIDTH as f32 * self.frame.width();
@@ -536,14 +561,16 @@ impl TimelineUi {
                                     let frame =
                                         midi::beats_to_frames(beat, eng.bpm(), eng.sample_rate());
 
-                                    let start_idx = ((frame.saturating_sub(clip.start) as f32)
+                                    let start_idx = ((clip.source_frame(frame) as f32)
                                         * clip.audio.sample_rate
                                         / eng.sample_rate())
                                         as usize;
 
-                                    let end_idx = (start_idx as f32 + samples_per_pixel) as usize;
+                                    let end_idx = ((start_idx as f32 + samples_per_pixel) as usize)
+                                        .min(last_idx + 1);
 
-                                    let start_idx = start_idx.min(clip.audio.samples.len() - 1);
+                                    let start_idx =
+                                        start_idx.min(last_idx).min(clip.audio.samples.len() - 1);
                                     let end_idx =
                                         end_idx.max(start_idx + 1).min(clip.audio.samples.len());
 

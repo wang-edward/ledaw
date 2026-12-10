@@ -104,7 +104,7 @@ mod tests {
         let mut engine = Engine::new(SR, 120.0);
         engine.add_track(Track::new(TrackSource::Instrument {
             instrument: Instrument::Sampler(Sampler::default()),
-            notes: Vec::new(),
+            clips: Vec::new(),
         }));
         engine.toggle_record();
         assert!(engine.is_recording_track(0));
