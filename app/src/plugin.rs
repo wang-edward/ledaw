@@ -6,24 +6,28 @@ use crate::interface::draw_text_centered;
 use crate::ui::Action;
 
 mod delay_plugin;
+mod flanger_plugin;
 mod lpf_plugin;
 
 use delay_plugin::{DelayPlugin, DelayPluginUi};
+use flanger_plugin::{FlangerPlugin, FlangerPluginUi};
 use lpf_plugin::{LpfPlugin, LpfPluginUi};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PluginKind {
     Lpf,
     Delay,
+    Flanger,
 }
 
-pub const LIST: [PluginKind; 2] = [PluginKind::Lpf, PluginKind::Delay];
+pub const LIST: [PluginKind; 3] = [PluginKind::Lpf, PluginKind::Delay, PluginKind::Flanger];
 
 impl PluginKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Lpf => "lpf",
             Self::Delay => "delay",
+            Self::Flanger => "flanger",
         }
     }
 }
@@ -31,6 +35,7 @@ impl PluginKind {
 pub enum Plugin {
     Lpf(LpfPlugin),
     Delay(DelayPlugin),
+    Flanger(FlangerPlugin),
 }
 
 impl Plugin {
@@ -38,6 +43,7 @@ impl Plugin {
         match self {
             Self::Lpf(_) => PluginKind::Lpf,
             Self::Delay(_) => PluginKind::Delay,
+            Self::Flanger(_) => PluginKind::Flanger,
         }
     }
 
@@ -45,6 +51,7 @@ impl Plugin {
         match self {
             Self::Lpf(plugin) => plugin.process(ctx, buf),
             Self::Delay(plugin) => plugin.process(ctx, buf),
+            Self::Flanger(plugin) => plugin.process(ctx, buf),
         }
     }
 }
@@ -83,6 +90,7 @@ impl Knob {
 pub enum PluginUi {
     Lpf(LpfPluginUi),
     Delay(DelayPluginUi),
+    Flanger(FlangerPluginUi),
 }
 
 impl PluginUi {
@@ -97,6 +105,13 @@ impl PluginUi {
             }
             Self::Delay(ui) => {
                 let Plugin::Delay(plugin) = plugin else {
+                    debug_assert!(false, "Ui x Instrument mismatch");
+                    return Action::None;
+                };
+                ui.handle_input(plugin, input)
+            }
+            Self::Flanger(ui) => {
+                let Plugin::Flanger(plugin) = plugin else {
                     debug_assert!(false, "Ui x Instrument mismatch");
                     return Action::None;
                 };
@@ -119,6 +134,12 @@ impl PluginUi {
                 };
                 ui.render(plugin, d)
             }
+            Self::Flanger(ui) => {
+                let Plugin::Flanger(plugin) = plugin else {
+                    return;
+                };
+                ui.render(plugin, d)
+            }
         }
     }
 }
@@ -132,6 +153,10 @@ pub fn create(kind: PluginKind) -> (Plugin, PluginUi) {
         PluginKind::Delay => (
             Plugin::Delay(DelayPlugin::new()),
             PluginUi::Delay(DelayPluginUi::new()),
+        ),
+        PluginKind::Flanger => (
+            Plugin::Flanger(FlangerPlugin::new()),
+            PluginUi::Flanger(FlangerPluginUi::new()),
         ),
     }
 }

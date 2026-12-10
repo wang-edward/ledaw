@@ -272,6 +272,51 @@ impl Delay {
     }
 }
 
+pub struct Flanger {
+    buffer: Vec<Sample>,
+    write_pos: usize,
+    lfo_phase: f32,
+    pub rate: Param,  // Hz
+    pub depth: Param, // ms
+    pub feedback: Param,
+    pub mix: Param, // [0, 1]
+}
+
+impl Flanger {
+    pub fn new(buffer_size: usize) -> Self {
+        Self {
+            buffer: vec![0.0; buffer_size],
+            write_pos: 0,
+            lfo_phase: 0.0,
+            rate: Param::new(0.5, 0.05, 5.0),
+            depth: Param::new(3.0, 0.1, 10.0),
+            feedback: Param::new(0.5, 0.0, 0.95),
+            mix: Param::new(0.5, 0.0, 1.0),
+        }
+    }
+
+    pub fn process(&mut self, ctx: &Context, dry: Sample) -> Sample {
+        let lfo = 1.0 - (2.0 * self.lfo_phase - 1.0).abs();
+        let delay_samples = 1.0 + lfo * self.depth.get() * 0.001 * ctx.sample_rate;
+        let buffer_len = self.buffer.len();
+        debug_assert!((delay_samples as usize) < buffer_len);
+
+        let fb = self.feedback.get();
+        let mix = self.mix.get();
+
+        let delay_int = delay_samples as usize;
+        let frac = delay_samples - delay_int as f32;
+        let read_pos = (self.write_pos + buffer_len - delay_int) % buffer_len;
+        let read_pos_next = (read_pos + buffer_len - 1) % buffer_len;
+        let delayed = self.buffer[read_pos] * (1.0 - frac) + self.buffer[read_pos_next] * frac;
+
+        self.buffer[self.write_pos] = dry + delayed * fb;
+        self.write_pos = (self.write_pos + 1) % buffer_len;
+        self.lfo_phase = (self.lfo_phase + self.rate.get() / ctx.sample_rate).fract();
+        dry * (1.0 - mix) + delayed * mix
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum AdsrStage {
     Idle,

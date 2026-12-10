@@ -242,8 +242,10 @@ mod tests {
         }));
         let (lpf, _) = create(PluginKind::Lpf);
         let (delay, _) = create(PluginKind::Delay);
+        let (flanger, _) = create(PluginKind::Flanger);
         eng.add_plugin(0, lpf);
         eng.add_plugin(1, delay);
+        eng.add_plugin(1, flanger);
         assert_eq!(eng.track_count(), 2);
 
         eng.toggle_play();
