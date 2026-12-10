@@ -248,6 +248,10 @@ impl TimelineUi {
         }
     }
 
+    fn grid_step(&self, eng: &Engine) -> midi::Frame {
+        midi::beats_to_frames(self.step_size, eng.bpm(), eng.sample_rate()).max(1)
+    }
+
     fn cursor_focus(&mut self, eng: &Engine) {
         let beat = frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate());
         if beat < self.frame.left() {
@@ -313,13 +317,17 @@ impl TimelineUi {
                                 .source
                                 .delete_range(start..end, rate);
                         }
-                        self.cursor = frame;
+                        self.cursor = if deleting && key == Key::E {
+                            let step = self.grid_step(eng);
+                            (frame - 1) / step * step
+                        } else {
+                            frame
+                        };
                         self.cursor_focus(eng);
                     }
                 }
                 (Key::H | Key::L, _) if !eng.playing => {
-                    let step =
-                        midi::beats_to_frames(self.step_size, eng.bpm(), eng.sample_rate()).max(1);
+                    let step = self.grid_step(eng);
                     self.cursor = if key == Key::H {
                         self.cursor.saturating_sub(1) / step * step
                     } else {
