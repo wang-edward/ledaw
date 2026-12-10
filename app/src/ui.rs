@@ -449,6 +449,13 @@ impl TimelineUi {
                                     .max(0.0) as i32;
                                 let x2 = ((end - self.frame.left()) / self.frame.width() * w).min(w)
                                     as i32;
+                                d.draw_rectangle(
+                                    x1,
+                                    row_y + 1,
+                                    (x2 - x1).max(1),
+                                    ROW_HEIGHT - 2,
+                                    Color::new(0, 96, 48, 160),
+                                );
                                 d.draw_rectangle_lines(
                                     x1,
                                     row_y + 1,
