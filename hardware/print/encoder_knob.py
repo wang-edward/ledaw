@@ -8,6 +8,7 @@ H = 16.0
 SPIKES = 36
 SPIKE_DEPTH = 0.6
 CHAMFER = 0.6
+MARGIN = 1.0
 RECESS_D = 11.0
 RECESS = 7.0
 SHAFT_D = 6.0 + 0.1
@@ -20,15 +21,19 @@ star = CrossSection([[
     for i in range(2 * SPIKES)
 ]])
 pitch = 2 * math.pi * R / SPIKES
-rings = CrossSection([[(0, 0)] + [
-    (R if i % 2 == 0 else R - SPIKE_DEPTH, i * pitch / 2)
-    for i in range(int(H / (pitch / 2)) + 2)
-] + [(0, (int(H / (pitch / 2)) + 1) * pitch / 2)]])
+core = R - SPIKE_DEPTH
+rows = int((H - 2 * MARGIN) / pitch)
+z0 = (H - rows * pitch) / 2
+rings = CrossSection([
+    [(0, 0), (core, 0)]
+    + [(R if i % 2 == 1 else core, z0 + i * pitch / 2) for i in range(2 * rows + 1)]
+    + [(core, H), (0, H)]
+])
 knob = Manifold.extrude(star, H) ^ Manifold.revolve(rings, 4 * SPIKES)
 knob ^= (
-    Manifold.cylinder(CHAMFER, R - CHAMFER, R + 0.01, 144)
+    Manifold.cylinder(CHAMFER, core - CHAMFER, R + 0.01, 144)
     + Manifold.cylinder(H - 2 * CHAMFER, R + 0.01, R + 0.01, 144).translate([0, 0, CHAMFER])
-    + Manifold.cylinder(CHAMFER, R + 0.01, R - CHAMFER, 144).translate([0, 0, H - CHAMFER])
+    + Manifold.cylinder(CHAMFER, R + 0.01, core - CHAMFER, 144).translate([0, 0, H - CHAMFER])
 )
 
 bore_top = H - TOP
