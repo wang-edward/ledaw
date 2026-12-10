@@ -1,6 +1,7 @@
 # Code style
+Make the code as minimal as it can possibly be. Avoid multiple sources of truth.
 I like large switch statements.
-I don't like helper functions that only get used once
+Don't write helper functions that only get used once
 
 Don't write redundant code, but don't be clever (be explicit, simple, and minimal)
 Use enums and not a "type" field
@@ -16,6 +17,10 @@ File an issue about it and then ship it in the PR that uses it
 # Implementation
 When you make a change to the pi setup, you must replicate that in external/pi-gen
 It's okay to merge even if gigafuzz hasn't passed yet. That's more of a nightly test
+
+Since the fuzz test catches crashes we want incorrect code to crash.
+So it's good to panic on invariants, we don't want to be lazy and write silently wrong code.
+- at the same time, don't be too defensive, make sure you're using LOC efficiently
 
 The API of
 - handle_input
@@ -35,6 +40,8 @@ PRs should be prefixed by what component they touch. Examples:
 - [protocol]
 - [leOS] (external/pi-gen)
 - [ci]
+- [bug]
+Can also do multiple like [bug, app]
 
 
 # Philosophy
