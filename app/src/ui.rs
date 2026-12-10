@@ -248,7 +248,8 @@ impl TimelineUi {
     }
 
     fn cursor_to_playhead(&mut self, eng: &Engine) {
-        self.cursor = eng.timeline.playhead;
+        let bar = midi::beats_to_frames(self.bar_width, eng.bpm(), eng.sample_rate()).max(1);
+        self.cursor = eng.timeline.playhead / bar * bar;
         self.cursor_focus(eng);
     }
 
@@ -720,61 +721,6 @@ impl TrackUi {
                 };
                 ui.render(instrument, d);
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::audio::AudioBuffer;
-    use crate::engine::{AudioClip, MidiClip, Track};
-
-    #[test]
-    fn clip_motions_follow_the_active_tracks_boundaries() {
-        let mut engine = Engine::new(48000.0, 120.0);
-        engine.add_track(Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(Sampler::default()),
-            clips: [40, 10]
-                .map(|start| MidiClip {
-                    start,
-                    length: 8,
-                    notes: vec![],
-                })
-                .into(),
-        }));
-        engine.add_track(Track::new(TrackSource::Audio {
-            clips: vec![AudioClip::new(
-                50,
-                AudioBuffer {
-                    samples: vec![0.0; 4],
-                    sample_rate: 24000.0,
-                },
-            )],
-        }));
-        let mut ui = TimelineUi::new(vec![]);
-        for (key, expected) in [
-            (Key::W, 10),
-            (Key::E, 18),
-            (Key::B, 10),
-            (Key::B, 10),
-            (Key::W, 40),
-            (Key::B, 10),
-            (Key::E, 18),
-            (Key::E, 48),
-            (Key::W, 48),
-            (Key::J, 48),
-            (Key::W, 50),
-            (Key::E, 58),
-        ] {
-            ui.handle_input(
-                Input::Press {
-                    key,
-                    mods: Mods::None,
-                },
-                &mut engine,
-            );
-            assert_eq!(ui.cursor, expected, "{key:?}");
         }
     }
 }

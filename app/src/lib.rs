@@ -156,7 +156,7 @@ mod tests {
         engine.process_block(&mut [0.0; 10]);
         engine.note_on(60);
         engine.process_block(&mut [0.0; 90]);
-        engine.toggle_record();
+        engine.toggle_play();
         let TrackSource::Instrument { clips, .. } = &engine.track(0).source else {
             unreachable!()
         };

@@ -50,7 +50,6 @@ pub enum TrackSource {
 pub struct MidiClip {
     pub start: Frame,
     pub length: Frame,
-    /// Times are relative to the start of the clip.
     pub notes: Vec<Note>,
 }
 
@@ -137,7 +136,7 @@ impl Engine {
         let at = self.timeline.active_track;
         self.timeline.tracks[at].note_on(note);
         if self.recording && self.playing {
-            self.held_notes[note as usize] = Some(self.timeline.playhead);
+            self.held_notes[note as usize] = Some(self.timeline.playhead - self.record_start);
         }
     }
 
@@ -150,7 +149,7 @@ impl Engine {
         {
             self.record_buffer.push(Note {
                 start,
-                end: self.timeline.playhead,
+                end: self.timeline.playhead - self.record_start,
                 note,
             });
             self.held_notes[note as usize] = None;
@@ -193,15 +192,10 @@ impl Engine {
     // --- transport (ported from main.zig op handlers) ---
 
     pub fn toggle_play(&mut self) {
-        self.all_notes_off();
-        if self.recording && self.playing {
-            self.recording = false;
-            self.playing = false;
-            self.held_notes = [None; 128];
-            self.record_buffer.clear();
-            self.recording_track = None;
-            self.audio_record_buffer.clear();
+        if self.recording {
+            self.toggle_record();
         } else {
+            self.all_notes_off();
             self.playing = !self.playing;
         }
     }
@@ -220,26 +214,21 @@ impl Engine {
             let track_idx = self.recording_track.take().unwrap();
             match &mut self.timeline.tracks[track_idx].source {
                 TrackSource::Instrument { clips, .. } => {
-                    let end = self.timeline.playhead;
+                    let length = self.timeline.playhead - self.record_start;
                     for (pitch, held) in self.held_notes.iter().enumerate() {
                         if let Some(start) = *held {
                             self.record_buffer.push(Note {
                                 start,
-                                end,
+                                end: length,
                                 note: pitch as u8,
                             });
                         }
                     }
                     if !self.record_buffer.is_empty() {
-                        let mut notes = std::mem::take(&mut self.record_buffer);
-                        for note in &mut notes {
-                            note.start -= self.record_start;
-                            note.end -= self.record_start;
-                        }
                         clips.push(MidiClip {
                             start: self.record_start,
-                            length: end - self.record_start,
-                            notes,
+                            length,
+                            notes: std::mem::take(&mut self.record_buffer),
                         });
                     }
                 }
