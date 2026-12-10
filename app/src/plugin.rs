@@ -1,6 +1,6 @@
 use raylib::prelude::*;
 
-use crate::audio::{Context, Param, Sample};
+use crate::audio::{Context, Delay, Flanger, Lpf, Param, Sample};
 use crate::input::Input;
 use crate::interface::draw_text_centered;
 use crate::ui::Action;
@@ -9,9 +9,9 @@ mod delay_plugin;
 mod flanger_plugin;
 mod lpf_plugin;
 
-use delay_plugin::{DelayPlugin, DelayPluginUi};
-use flanger_plugin::{FlangerPlugin, FlangerPluginUi};
-use lpf_plugin::{LpfPlugin, LpfPluginUi};
+use delay_plugin::DelayPluginUi;
+use flanger_plugin::FlangerPluginUi;
+use lpf_plugin::LpfPluginUi;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PluginKind {
@@ -33,9 +33,9 @@ impl PluginKind {
 }
 
 pub enum Plugin {
-    Lpf(LpfPlugin),
-    Delay(DelayPlugin),
-    Flanger(FlangerPlugin),
+    Lpf(Lpf),
+    Delay(Delay),
+    Flanger(Flanger),
 }
 
 impl Plugin {
@@ -48,10 +48,12 @@ impl Plugin {
     }
 
     pub fn process(&mut self, ctx: &Context, buf: &mut [Sample]) {
-        match self {
-            Self::Lpf(plugin) => plugin.process(ctx, buf),
-            Self::Delay(plugin) => plugin.process(ctx, buf),
-            Self::Flanger(plugin) => plugin.process(ctx, buf),
+        for sample in buf {
+            *sample = match self {
+                Self::Lpf(dsp) => dsp.process(ctx, *sample),
+                Self::Delay(dsp) => dsp.process(ctx, *sample),
+                Self::Flanger(dsp) => dsp.process(ctx, *sample),
+            };
         }
     }
 }
@@ -95,67 +97,36 @@ pub enum PluginUi {
 
 impl PluginUi {
     pub fn handle_input(&mut self, plugin: &mut Plugin, input: Input) -> Action {
-        match self {
-            Self::Lpf(ui) => {
-                let Plugin::Lpf(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(plugin, input)
-            }
-            Self::Delay(ui) => {
-                let Plugin::Delay(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(plugin, input)
-            }
-            Self::Flanger(ui) => {
-                let Plugin::Flanger(plugin) = plugin else {
-                    debug_assert!(false, "Ui x Instrument mismatch");
-                    return Action::None;
-                };
-                ui.handle_input(plugin, input)
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(dsp)) => ui.handle_input(dsp, input),
+            (Self::Delay(ui), Plugin::Delay(dsp)) => ui.handle_input(dsp, input),
+            (Self::Flanger(ui), Plugin::Flanger(dsp)) => ui.handle_input(dsp, input),
+            _ => {
+                debug_assert!(false, "Ui x Plugin mismatch");
+                Action::None
             }
         }
     }
 
     pub fn render<D: RaylibDraw>(&self, plugin: &Plugin, d: &mut D) {
-        match self {
-            Self::Lpf(ui) => {
-                let Plugin::Lpf(plugin) = plugin else {
-                    return;
-                };
-                ui.render(plugin, d)
-            }
-            Self::Delay(ui) => {
-                let Plugin::Delay(plugin) = plugin else {
-                    return;
-                };
-                ui.render(plugin, d)
-            }
-            Self::Flanger(ui) => {
-                let Plugin::Flanger(plugin) = plugin else {
-                    return;
-                };
-                ui.render(plugin, d)
-            }
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(dsp)) => ui.render(dsp, d),
+            (Self::Delay(ui), Plugin::Delay(dsp)) => ui.render(dsp, d),
+            (Self::Flanger(ui), Plugin::Flanger(dsp)) => ui.render(dsp, d),
+            _ => debug_assert!(false, "Ui x Plugin mismatch"),
         }
     }
 }
 
 pub fn create(kind: PluginKind) -> (Plugin, PluginUi) {
     match kind {
-        PluginKind::Lpf => (
-            Plugin::Lpf(LpfPlugin::new()),
-            PluginUi::Lpf(LpfPluginUi::new()),
-        ),
+        PluginKind::Lpf => (Plugin::Lpf(Lpf::new()), PluginUi::Lpf(LpfPluginUi::new())),
         PluginKind::Delay => (
-            Plugin::Delay(DelayPlugin::new()),
+            Plugin::Delay(Delay::new(48_000)),
             PluginUi::Delay(DelayPluginUi::new()),
         ),
         PluginKind::Flanger => (
-            Plugin::Flanger(FlangerPlugin::new()),
+            Plugin::Flanger(Flanger::new(4_800)),
             PluginUi::Flanger(FlangerPluginUi::new()),
         ),
     }
