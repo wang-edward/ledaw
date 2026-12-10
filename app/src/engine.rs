@@ -2,6 +2,9 @@
 //! It lives behind `Arc<Mutex<Engine>>`; the UI locks it to apply input and to read state
 //! for rendering, and the cpal callback locks it to fill each audio block.
 //!
+use std::ops::Range;
+use std::sync::Arc;
+
 use crate::audio::{AudioBuffer, Context, Sample};
 use crate::instrument::Instrument;
 use crate::midi::{Frame, Note};
@@ -62,7 +65,8 @@ pub struct MidiClip {
 
 pub struct AudioClip {
     pub(crate) start: Frame,
-    pub(crate) audio: AudioBuffer,
+    pub(crate) audio: Arc<AudioBuffer>,
+    source_frames: Option<Range<Frame>>,
 }
 
 impl Engine {
@@ -106,6 +110,50 @@ impl Engine {
             true
         } else {
             false
+        }
+    }
+
+    pub(crate) fn delete_range(&mut self, cut: Range<Frame>) {
+        let rate = self.sample_rate();
+        match &mut self.track_mut(self.timeline.active_track).source {
+            TrackSource::Instrument { clips, .. } => {
+                cut_clips(
+                    clips,
+                    cut,
+                    |c| c.start..c.start + c.length,
+                    |clip, span| {
+                        let from = span.start - clip.start;
+                        let length = span.end - span.start;
+                        let mut notes = Vec::new();
+                        for &note in &clip.notes {
+                            let start = note.start.saturating_sub(from);
+                            let end = note.end.saturating_sub(from).min(length);
+                            if start < end {
+                                notes.push(Note { start, end, ..note });
+                            }
+                        }
+                        MidiClip {
+                            start: span.start,
+                            length,
+                            notes,
+                        }
+                    },
+                );
+            }
+            TrackSource::Audio { clips } => {
+                cut_clips(
+                    clips,
+                    cut,
+                    |c| c.start..c.end(rate),
+                    |clip, span| AudioClip {
+                        start: span.start,
+                        audio: Arc::clone(&clip.audio),
+                        source_frames: Some(
+                            clip.source_frame(span.start)..clip.source_frame(span.end),
+                        ),
+                    },
+                );
+            }
         }
     }
 
@@ -417,14 +465,17 @@ impl Track {
 
                 for clip in clips {
                     let ratio = clip.audio.sample_rate / ctx.sample_rate;
+                    let end = clip.end(ctx.sample_rate);
                     for (i, sample) in buffer.iter_mut().enumerate() {
                         let frame = block_start + i as Frame;
                         if frame < clip.start {
                             continue;
                         }
 
-                        let src_pos = (frame - clip.start) as f32 * ratio;
-                        let src_idx = src_pos as usize;
+                        if frame >= end {
+                            break;
+                        }
+                        let src_idx = clip.sample_index(frame, ratio);
 
                         if src_idx >= clip.audio.samples.len() {
                             break;
@@ -464,14 +515,52 @@ impl Track {
     }
 }
 
+fn cut_clips<T>(
+    clips: &mut Vec<T>,
+    cut: Range<Frame>,
+    bounds: impl Fn(&T) -> Range<Frame>,
+    section: impl Fn(&T, Range<Frame>) -> T,
+) {
+    let mut kept = Vec::with_capacity(clips.len());
+    for clip in clips.drain(..) {
+        let span = bounds(&clip);
+        if span.end <= cut.start || span.start >= cut.end {
+            kept.push(clip);
+        } else {
+            if span.start < cut.start {
+                kept.push(section(&clip, span.start..cut.start));
+            }
+            if cut.end < span.end {
+                kept.push(section(&clip, cut.end..span.end));
+            }
+        }
+    }
+    *clips = kept;
+}
+
 impl AudioClip {
+    pub(crate) fn sample_index(&self, frame: Frame, ratio: f32) -> usize {
+        (self.source_frame(frame) as f32 * ratio) as usize
+    }
+
     pub(crate) fn end(&self, sample_rate: f32) -> Frame {
+        if let Some(span) = &self.source_frames {
+            return self.start + (span.end - span.start);
+        }
         self.start
             + (self.audio.samples.len() as f64 * sample_rate as f64 / self.audio.sample_rate as f64)
                 .ceil() as Frame
     }
 
+    fn source_frame(&self, frame: Frame) -> Frame {
+        self.source_frames.as_ref().map_or(0, |span| span.start) + frame.saturating_sub(self.start)
+    }
+
     pub fn new(start: Frame, audio: AudioBuffer) -> Self {
-        Self { start, audio }
+        Self {
+            start,
+            audio: Arc::new(audio),
+            source_frames: None,
+        }
     }
 }
