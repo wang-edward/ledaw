@@ -1,6 +1,6 @@
 import sys
-import numpy as np
 from manifold3d import Manifold
+import stl
 
 
 
@@ -23,16 +23,4 @@ for sx in (-1, 1):
         frame = frame + boss + corner - hole
 
 frame = frame.translate([0, 0, H / 2])
-mesh = frame.to_mesh()
-v = np.asarray(mesh.vert_properties)[:, :3].astype(np.float32)
-t = np.asarray(mesh.tri_verts)
-tri = v[t]
-n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-n /= np.linalg.norm(n, axis=1, keepdims=True)
-rec = np.zeros(len(t), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
-rec["n"], rec["v"] = n, tri
-with open(sys.argv[1], "wb") as f:
-    f.write(b"\0" * 80)
-    f.write(np.uint32(len(t)).tobytes())
-    f.write(rec.tobytes())
-print(len(t), "triangles", frame.volume(), "mm^3", frame.bounding_box())
+stl.write(frame, sys.argv[1])
