@@ -9,7 +9,7 @@ H = 11.5
 SLOT_DEPTH = 9.5
 BORE = 29.6
 
-SLOT_W = 5.0
+SLOT_W = 8.0
 SLOT_R = (13.0, 17.5)
 
 grip = Manifold.cube([SIDE, SIDE, H], True) - Manifold.cylinder(H + 1, BORE / 2, BORE / 2, 192, True)
