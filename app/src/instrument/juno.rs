@@ -2,7 +2,7 @@
 
 use raylib::prelude::*;
 
-use crate::audio::{Adsr, AdsrStage, Context, Lpf, Osc, OscKind, Sample};
+use crate::audio::{Adsr, AdsrStage, Context, Lpf, LpfState, Osc, OscKind, Sample};
 use crate::input::{Input, Key};
 use crate::ui::Action;
 
@@ -18,32 +18,37 @@ enum NoteState {
 
 struct Voice {
     osc: Osc,
-    lpf: Lpf,
+    lpf: LpfState,
     adsr: Adsr,
     note_state: NoteState,
 }
 
+#[derive(Clone)]
 pub struct Juno {
     pub cutoff: f32,
+}
+
+pub struct JunoState {
     voices: Vec<Voice>,
     next_idx: usize,
 }
 
+#[derive(Clone)]
 pub struct JunoUi;
 
 impl Voice {
     fn new(freq: f32) -> Self {
         Self {
             osc: Osc::new(freq, OscKind::Saw),
-            lpf: Lpf::new(),
+            lpf: LpfState::default(),
             adsr: Adsr::new(),
             note_state: NoteState::Off,
         }
     }
 
-    fn next(&mut self, ctx: &Context) -> Sample {
+    fn next(&mut self, lpf: &Lpf, ctx: &Context) -> Sample {
         let sample = self.osc.next(ctx);
-        let sample = self.lpf.process(ctx, sample);
+        let sample = lpf.process(&mut self.lpf, ctx, sample);
         self.adsr.process(ctx, sample)
     }
 
@@ -66,13 +71,30 @@ impl Voice {
 
 impl Juno {
     pub fn new() -> Self {
-        Self {
-            cutoff: 5000.0,
+        Self { cutoff: 5000.0 }
+    }
+
+    pub fn new_state(&self) -> JunoState {
+        JunoState {
             voices: (0..NUM_VOICES).map(|_| Voice::new(0.0)).collect(),
             next_idx: 0,
         }
     }
 
+    /// Sum all voices into `out`.
+    pub fn process(&self, state: &mut JunoState, ctx: &Context, out: &mut [Sample]) {
+        out.fill(0.0);
+        let mut lpf = Lpf::new();
+        lpf.cutoff.set(self.cutoff);
+        for v in &mut state.voices {
+            for sample in out.iter_mut() {
+                *sample += v.next(&lpf, ctx);
+            }
+        }
+    }
+}
+
+impl JunoState {
     fn find_free_voice(&mut self) -> Option<&mut Voice> {
         self.voices
             .iter_mut()
@@ -99,18 +121,6 @@ impl Juno {
         for v in &mut self.voices {
             if let NoteState::On(note) = v.note_state {
                 v.set_note_off(note);
-            }
-        }
-    }
-
-    /// Sum all voices into `out`.
-    pub fn process(&mut self, ctx: &Context, out: &mut [Sample]) {
-        out.fill(0.0);
-        let cutoff = self.cutoff;
-        for v in &mut self.voices {
-            v.lpf.cutoff.set(cutoff);
-            for sample in out.iter_mut() {
-                *sample += v.next(ctx);
             }
         }
     }

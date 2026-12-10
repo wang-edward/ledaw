@@ -3,13 +3,13 @@ use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::audio::Sample;
-use crate::engine::Engine;
+use crate::session::InputBuffer;
 
 pub struct AudioIn {
     _stream: cpal::Stream,
 }
 
-pub fn start(engine: Arc<Mutex<Engine>>) -> Result<AudioIn, Box<dyn std::error::Error>> {
+pub fn start(input: Arc<Mutex<InputBuffer>>) -> Result<AudioIn, Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
         .default_input_device()
@@ -19,18 +19,19 @@ pub fn start(engine: Arc<Mutex<Engine>>) -> Result<AudioIn, Box<dyn std::error::
     let channels = supported.channels() as usize;
     let config: cpal::StreamConfig = supported.clone().into();
     let err_fn = |error| eprintln!("audio input error: {error}");
+    input.lock().unwrap().sample_rate = sample_rate;
 
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => device.build_input_stream(
             &config,
-            move |input: &[f32], _| record(&engine, input, channels, sample_rate, |sample| *sample),
+            move |data: &[f32], _| record(&input, data, channels, |sample| *sample),
             err_fn,
             None,
         )?,
         cpal::SampleFormat::I16 => device.build_input_stream(
             &config,
-            move |input: &[i16], _| {
-                record(&engine, input, channels, sample_rate, |sample| {
+            move |data: &[i16], _| {
+                record(&input, data, channels, |sample| {
                     *sample as f32 / i16::MAX as f32
                 });
             },
@@ -39,8 +40,8 @@ pub fn start(engine: Arc<Mutex<Engine>>) -> Result<AudioIn, Box<dyn std::error::
         )?,
         cpal::SampleFormat::U16 => device.build_input_stream(
             &config,
-            move |input: &[u16], _| {
-                record(&engine, input, channels, sample_rate, |sample| {
+            move |data: &[u16], _| {
+                record(&input, data, channels, |sample| {
                     (*sample as f32 / u16::MAX as f32) * 2.0 - 1.0
                 });
             },
@@ -59,13 +60,15 @@ pub fn start(engine: Arc<Mutex<Engine>>) -> Result<AudioIn, Box<dyn std::error::
 }
 
 fn record<T>(
-    engine: &Arc<Mutex<Engine>>,
-    input: &[T],
+    input: &Arc<Mutex<InputBuffer>>,
+    data: &[T],
     channels: usize,
-    sample_rate: f32,
     convert: impl Fn(&T) -> Sample,
 ) {
-    if let Ok(mut engine) = engine.lock() {
-        engine.record_audio_input(input, channels, sample_rate, convert);
+    let mut input = input.lock().unwrap();
+    for frame in data.chunks(channels.max(1)) {
+        input
+            .samples
+            .push(frame.iter().map(&convert).sum::<Sample>() / frame.len() as Sample);
     }
 }

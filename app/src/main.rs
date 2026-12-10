@@ -5,19 +5,16 @@
 //! Build/run the full app: `cargo run`
 
 fn main() {
-    use std::sync::{Arc, Mutex};
-
     use raylib::prelude::*;
 
     use ledaw::audio::AudioBuffer;
     use ledaw::audio_in;
     use ledaw::audio_out;
-    use ledaw::engine::{AudioClip, Engine, MidiClip, Track, TrackSource};
-    use ledaw::instrument::Instrument;
-    use ledaw::instrument::juno::Juno;
-    use ledaw::instrument::sampler::Sampler;
+    use ledaw::instrument::{Instrument, InstrumentKind};
     use ledaw::interface::{HEIGHT, Screen, WIDTH};
     use ledaw::midi::{Note, beats_to_frames};
+    use ledaw::project::{AudioClip, MidiClip, Project, Track, TrackSource};
+    use ledaw::session::Session;
     use ledaw::ui::{App, Icons};
 
     // Engine must run at the device sample rate.
@@ -58,37 +55,40 @@ fn main() {
         n(14.0, 16.0, 36),
     ];
 
-    let mut engine = Engine::new(sr, tempo);
-    engine.add_track(Track::new(TrackSource::Instrument {
-        instrument: Instrument::Sampler(Sampler::default()),
-        clips: vec![MidiClip {
-            start: 0,
-            length: beats_to_frames(16.0, tempo, sr),
-            notes: lead.to_vec(),
-        }],
-    }));
-    engine.add_track(Track::new(TrackSource::Instrument {
-        instrument: Instrument::Juno(Juno::default()),
-        clips: vec![MidiClip {
-            start: 0,
-            length: beats_to_frames(16.0, tempo, sr),
-            notes: bass.to_vec(),
-        }],
-    }));
-
     let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/pierre.wav"));
     let audio2 = AudioBuffer::decode_wav(include_bytes!("../assets/samples/perfect.wav"));
-    engine.add_track(Track::new(TrackSource::Audio {
-        clips: vec![
-            AudioClip::new(0, audio),
-            AudioClip::new(beats_to_frames(7.0, tempo, sr), audio2),
+    let project = Project {
+        bpm: tempo,
+        tracks: vec![
+            Track::new(TrackSource::Instrument {
+                instrument: Instrument::new(InstrumentKind::Sampler),
+                clips: vec![MidiClip {
+                    start: 0,
+                    length: beats_to_frames(16.0, tempo, sr),
+                    notes: lead.to_vec(),
+                }],
+            }),
+            Track::new(TrackSource::Instrument {
+                instrument: Instrument::new(InstrumentKind::Juno),
+                clips: vec![MidiClip {
+                    start: 0,
+                    length: beats_to_frames(16.0, tempo, sr),
+                    notes: bass.to_vec(),
+                }],
+            }),
+            Track::new(TrackSource::Audio {
+                clips: vec![
+                    AudioClip::new(0, audio),
+                    AudioClip::new(beats_to_frames(7.0, tempo, sr), audio2),
+                ],
+            }),
         ],
-    }));
-    let engine = Arc::new(Mutex::new(engine));
+    };
+    let (session, engine) = Session::new(project, sr);
 
     // Audio stream (held until the end of main).
-    let _audio = audio_out::start(engine.clone()).expect("failed to start audio");
-    let _audio_in = match audio_in::start(engine.clone()) {
+    let _audio = audio_out::start(engine).expect("failed to start audio");
+    let _audio_in = match audio_in::start(session.input()) {
         Ok(audio_in) => Some(audio_in),
         Err(error) => {
             eprintln!("audio input unavailable: {error}");
@@ -106,7 +106,7 @@ fn main() {
         .expect("render texture");
 
     let icons = Icons::load(&mut rl, &thread);
-    let mut app = App::new(engine.clone(), icons);
+    let mut app = App::new(session, icons);
 
     let mut screen = Screen::open();
 

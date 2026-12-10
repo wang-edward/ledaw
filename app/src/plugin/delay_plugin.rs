@@ -1,30 +1,40 @@
 use raylib::prelude::*;
 
-use crate::audio::{Context, Delay, Sample};
+use crate::audio::{Context, Delay, DelayState, Sample};
 use crate::input::{Input, Key};
 use crate::interface::draw_text_centered;
 use crate::theme::{COLOR1, COLOR2, COLOR3};
 
 use super::{Action, Knob, nudge};
 
+#[derive(Clone)]
 pub struct DelayPlugin {
     dsp: Delay,
 }
 
+pub struct DelayPluginState {
+    dsp: DelayState,
+}
+
 impl DelayPlugin {
     pub(super) fn new() -> Self {
-        Self {
-            dsp: Delay::new(48_000),
+        Self { dsp: Delay::new() }
+    }
+
+    pub(super) fn new_state(&self) -> DelayPluginState {
+        DelayPluginState {
+            dsp: DelayState::new(48_000),
         }
     }
 
-    pub(super) fn process(&mut self, ctx: &Context, buf: &mut [Sample]) {
+    pub(super) fn process(&self, state: &mut DelayPluginState, ctx: &Context, buf: &mut [Sample]) {
         for sample in buf {
-            *sample = self.dsp.process(ctx, *sample);
+            *sample = self.dsp.process(&mut state.dsp, ctx, *sample);
         }
     }
 }
 
+#[derive(Clone)]
 pub struct DelayPluginUi {
     delay_time: Knob,
     feedback: Knob,

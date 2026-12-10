@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use raylib::prelude::*;
 
@@ -8,11 +9,16 @@ use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
 
+#[derive(Clone)]
 pub struct Sampler {
-    sample: AudioBuffer,
+    sample: Arc<AudioBuffer>,
     root_note: u8,
+}
+
+pub struct SamplerState {
     voices: Vec<SamplerVoice>,
 }
+
 struct SamplerVoice {
     note: Option<u8>,
     position: f32,
@@ -21,39 +27,20 @@ struct SamplerVoice {
 impl Sampler {
     pub fn new(sample: AudioBuffer) -> Self {
         Self {
-            sample,
+            sample: Arc::new(sample),
             root_note: 60, // C3
+        }
+    }
+
+    pub fn new_state(&self) -> SamplerState {
+        SamplerState {
             voices: (0..NUM_VOICES).map(|_| SamplerVoice::new()).collect(),
         }
     }
 
-    pub fn set_sample(&mut self, sample: AudioBuffer) {
-        self.all_notes_off();
-        self.sample = sample;
-    }
-
-    pub fn note_on(&mut self, note: u8) {
-        let Some(voice) = self.voices.iter_mut().find(|v| v.note.is_none()) else {
-            return;
-        };
-        voice.note = Some(note);
-        voice.position = 0.0;
-    }
-    pub fn note_off(&mut self, note: u8) {
-        for v in &mut self.voices {
-            if v.note == Some(note) {
-                v.note = None;
-            }
-        }
-    }
-    pub fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            v.note = None;
-        }
-    }
-    fn next(&mut self, ctx: &Context) -> Sample {
+    fn next(&self, state: &mut SamplerState, ctx: &Context) -> Sample {
         let mut ans: Sample = 0.0;
-        for v in &mut self.voices {
+        for v in &mut state.voices {
             let Some(note) = v.note else { continue };
             let pitch_ratio = ((note as f32 - self.root_note as f32) / 12.0).exp2();
             let sample_rate_ratio = self.sample.sample_rate / ctx.sample_rate;
@@ -72,9 +59,31 @@ impl Sampler {
         }
         ans
     }
-    pub fn process(&mut self, ctx: &Context, out: &mut [Sample]) {
+    pub fn process(&self, state: &mut SamplerState, ctx: &Context, out: &mut [Sample]) {
         for o in out.iter_mut() {
-            *o = self.next(ctx);
+            *o = self.next(state, ctx);
+        }
+    }
+}
+
+impl SamplerState {
+    pub fn note_on(&mut self, note: u8) {
+        let Some(voice) = self.voices.iter_mut().find(|v| v.note.is_none()) else {
+            return;
+        };
+        voice.note = Some(note);
+        voice.position = 0.0;
+    }
+    pub fn note_off(&mut self, note: u8) {
+        for v in &mut self.voices {
+            if v.note == Some(note) {
+                v.note = None;
+            }
+        }
+    }
+    pub fn all_notes_off(&mut self) {
+        for v in &mut self.voices {
+            v.note = None;
         }
     }
 }
@@ -95,10 +104,12 @@ impl SamplerVoice {
     }
 }
 
+#[derive(Clone)]
 pub enum SamplerScreen {
     Overview,
     Picker,
 }
+#[derive(Clone)]
 pub struct SamplerUi {
     screen: SamplerScreen,
     files: Vec<PathBuf>,
@@ -138,7 +149,7 @@ impl SamplerUi {
                 Key::Enter if !self.files.is_empty() => {
                     let path = &self.files[self.selector_index];
                     if let Ok(sample) = AudioBuffer::load_wav(path) {
-                        sampler.set_sample(sample);
+                        sampler.sample = Arc::new(sample);
                         self.screen = SamplerScreen::Overview;
                     }
                 }

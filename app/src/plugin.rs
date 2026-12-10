@@ -9,9 +9,9 @@ mod delay_plugin;
 mod flanger_plugin;
 mod lpf_plugin;
 
-use delay_plugin::{DelayPlugin, DelayPluginUi};
-use flanger_plugin::{FlangerPlugin, FlangerPluginUi};
-use lpf_plugin::{LpfPlugin, LpfPluginUi};
+use delay_plugin::{DelayPlugin, DelayPluginState, DelayPluginUi};
+use flanger_plugin::{FlangerPlugin, FlangerPluginState, FlangerPluginUi};
+use lpf_plugin::{LpfPlugin, LpfPluginState, LpfPluginUi};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PluginKind {
@@ -32,30 +32,73 @@ impl PluginKind {
     }
 }
 
+#[derive(Clone)]
 pub enum Plugin {
-    Lpf(LpfPlugin),
-    Delay(DelayPlugin),
-    Flanger(FlangerPlugin),
+    Lpf(LpfPlugin, LpfPluginUi),
+    Delay(DelayPlugin, DelayPluginUi),
+    Flanger(FlangerPlugin, FlangerPluginUi),
+}
+
+pub enum PluginState {
+    Lpf(LpfPluginState),
+    Delay(DelayPluginState),
+    Flanger(FlangerPluginState),
 }
 
 impl Plugin {
-    pub fn kind(&self) -> PluginKind {
-        match self {
-            Self::Lpf(_) => PluginKind::Lpf,
-            Self::Delay(_) => PluginKind::Delay,
-            Self::Flanger(_) => PluginKind::Flanger,
+    pub fn new(kind: PluginKind) -> Self {
+        match kind {
+            PluginKind::Lpf => Self::Lpf(LpfPlugin::new(), LpfPluginUi::new()),
+            PluginKind::Delay => Self::Delay(DelayPlugin::new(), DelayPluginUi::new()),
+            PluginKind::Flanger => Self::Flanger(FlangerPlugin::new(), FlangerPluginUi::new()),
         }
     }
 
-    pub fn process(&mut self, ctx: &Context, buf: &mut [Sample]) {
+    pub fn kind(&self) -> PluginKind {
         match self {
-            Self::Lpf(plugin) => plugin.process(ctx, buf),
-            Self::Delay(plugin) => plugin.process(ctx, buf),
-            Self::Flanger(plugin) => plugin.process(ctx, buf),
+            Self::Lpf(..) => PluginKind::Lpf,
+            Self::Delay(..) => PluginKind::Delay,
+            Self::Flanger(..) => PluginKind::Flanger,
+        }
+    }
+
+    pub fn new_state(&self) -> PluginState {
+        match self {
+            Self::Lpf(plugin, _) => PluginState::Lpf(plugin.new_state()),
+            Self::Delay(plugin, _) => PluginState::Delay(plugin.new_state()),
+            Self::Flanger(plugin, _) => PluginState::Flanger(plugin.new_state()),
+        }
+    }
+
+    pub fn process(&self, state: &mut PluginState, ctx: &Context, buf: &mut [Sample]) {
+        match (self, state) {
+            (Self::Lpf(plugin, _), PluginState::Lpf(state)) => plugin.process(state, ctx, buf),
+            (Self::Delay(plugin, _), PluginState::Delay(state)) => plugin.process(state, ctx, buf),
+            (Self::Flanger(plugin, _), PluginState::Flanger(state)) => {
+                plugin.process(state, ctx, buf)
+            }
+            _ => unreachable!("a plugin's state is created from that plugin"),
+        }
+    }
+
+    pub fn handle_input(&mut self, input: Input) -> Action {
+        match self {
+            Self::Lpf(plugin, ui) => ui.handle_input(plugin, input),
+            Self::Delay(plugin, ui) => ui.handle_input(plugin, input),
+            Self::Flanger(plugin, ui) => ui.handle_input(plugin, input),
+        }
+    }
+
+    pub fn render<D: RaylibDraw>(&self, d: &mut D) {
+        match self {
+            Self::Lpf(plugin, ui) => ui.render(plugin, d),
+            Self::Delay(plugin, ui) => ui.render(plugin, d),
+            Self::Flanger(plugin, ui) => ui.render(plugin, d),
         }
     }
 }
 
+#[derive(Clone)]
 pub struct Knob {
     pos: Vector2,
     radius: f32,
@@ -84,52 +127,6 @@ impl Knob {
             10,
             self.color,
         );
-    }
-}
-
-pub enum PluginUi {
-    Lpf(LpfPluginUi),
-    Delay(DelayPluginUi),
-    Flanger(FlangerPluginUi),
-}
-
-impl PluginUi {
-    pub fn handle_input(&mut self, plugin: &mut Plugin, input: Input) -> Action {
-        match (self, plugin) {
-            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.handle_input(plugin, input),
-            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.handle_input(plugin, input),
-            (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.handle_input(plugin, input),
-            _ => {
-                debug_assert!(false, "Ui x Plugin mismatch");
-                Action::None
-            }
-        }
-    }
-
-    pub fn render<D: RaylibDraw>(&self, plugin: &Plugin, d: &mut D) {
-        match (self, plugin) {
-            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.render(plugin, d),
-            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.render(plugin, d),
-            (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.render(plugin, d),
-            _ => debug_assert!(false, "Ui x Plugin mismatch"),
-        }
-    }
-}
-
-pub fn create(kind: PluginKind) -> (Plugin, PluginUi) {
-    match kind {
-        PluginKind::Lpf => (
-            Plugin::Lpf(LpfPlugin::new()),
-            PluginUi::Lpf(LpfPluginUi::new()),
-        ),
-        PluginKind::Delay => (
-            Plugin::Delay(DelayPlugin::new()),
-            PluginUi::Delay(DelayPluginUi::new()),
-        ),
-        PluginKind::Flanger => (
-            Plugin::Flanger(FlangerPlugin::new()),
-            PluginUi::Flanger(FlangerPluginUi::new()),
-        ),
     }
 }
 

@@ -1,14 +1,19 @@
 use raylib::prelude::*;
 
-use crate::audio::{Context, Lpf, Sample};
+use crate::audio::{Context, Lpf, LpfState, Sample};
 use crate::input::{Input, Key};
 use crate::interface::draw_text_centered;
 use crate::theme::{COLOR1, COLOR2, COLOR3};
 
 use super::{Action, Knob, nudge};
 
+#[derive(Clone)]
 pub struct LpfPlugin {
     dsp: Lpf,
+}
+
+pub struct LpfPluginState {
+    dsp: LpfState,
 }
 
 impl LpfPlugin {
@@ -16,13 +21,20 @@ impl LpfPlugin {
         Self { dsp: Lpf::new() }
     }
 
-    pub(super) fn process(&mut self, ctx: &Context, buf: &mut [Sample]) {
+    pub(super) fn new_state(&self) -> LpfPluginState {
+        LpfPluginState {
+            dsp: LpfState::default(),
+        }
+    }
+
+    pub(super) fn process(&self, state: &mut LpfPluginState, ctx: &Context, buf: &mut [Sample]) {
         for sample in buf {
-            *sample = self.dsp.process(ctx, *sample);
+            *sample = self.dsp.process(&mut state.dsp, ctx, *sample);
         }
     }
 }
 
+#[derive(Clone)]
 pub struct LpfPluginUi {
     drive: Knob,
     resonance: Knob,

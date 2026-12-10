@@ -168,10 +168,8 @@ impl Osc {
 }
 
 /// Moog ladder, D'Angelo/Valimaki "An Improved Virtual Analog Model".
+#[derive(Clone)]
 pub struct Lpf {
-    v: [f32; 4],
-    dv: [f32; 4],
-    tv: [f32; 4],
     pub drive: Param,
     pub resonance: Param,
     pub cutoff: Param,
@@ -182,9 +180,6 @@ impl Lpf {
 
     pub fn new() -> Self {
         Self {
-            v: [0.0; 4],
-            dv: [0.0; 4],
-            tv: [0.0; 4],
             drive: Param::new(1.0, 0.0, 2.0),
             resonance: Param::new(0.5, 0.0, 2.0),
             // Moog ladder needs cutoff < sr/pi (~15278 Hz @ 48k); above 10k sounds odd, so cap there.
@@ -192,7 +187,7 @@ impl Lpf {
         }
     }
 
-    pub fn process(&mut self, ctx: &Context, input: Sample) -> Sample {
+    pub fn process(&self, state: &mut LpfState, ctx: &Context, input: Sample) -> Sample {
         let vt = Self::THERMAL_VOLTAGE;
         let two_sr = 2.0 * ctx.sample_rate;
         let cutoff = self.cutoff.get();
@@ -202,27 +197,27 @@ impl Lpf {
         let x = (std::f32::consts::PI * cutoff) / ctx.sample_rate;
         let g = 4.0 * std::f32::consts::PI * vt * cutoff * (1.0 - x) / (1.0 + x);
 
-        let dv0 = -g * ((drive * input + res * self.v[3] / (2.0 * vt)) + self.tv[0]).tanh();
-        self.v[0] += (dv0 + self.dv[0]) / two_sr;
-        self.dv[0] = dv0;
-        self.tv[0] = (self.v[0] / (2.0 * vt)).tanh();
+        let dv0 = -g * ((drive * input + res * state.v[3] / (2.0 * vt)) + state.tv[0]).tanh();
+        state.v[0] += (dv0 + state.dv[0]) / two_sr;
+        state.dv[0] = dv0;
+        state.tv[0] = (state.v[0] / (2.0 * vt)).tanh();
 
-        let dv1 = g * (self.tv[0] - self.tv[1]);
-        self.v[1] += (dv1 + self.dv[1]) / two_sr;
-        self.dv[1] = dv1;
-        self.tv[1] = (self.v[1] / (2.0 * vt)).tanh();
+        let dv1 = g * (state.tv[0] - state.tv[1]);
+        state.v[1] += (dv1 + state.dv[1]) / two_sr;
+        state.dv[1] = dv1;
+        state.tv[1] = (state.v[1] / (2.0 * vt)).tanh();
 
-        let dv2 = g * (self.tv[1] - self.tv[2]);
-        self.v[2] += (dv2 + self.dv[2]) / two_sr;
-        self.dv[2] = dv2;
-        self.tv[2] = (self.v[2] / (2.0 * vt)).tanh();
+        let dv2 = g * (state.tv[1] - state.tv[2]);
+        state.v[2] += (dv2 + state.dv[2]) / two_sr;
+        state.dv[2] = dv2;
+        state.tv[2] = (state.v[2] / (2.0 * vt)).tanh();
 
-        let dv3 = g * (self.tv[2] - self.tv[3]);
-        self.v[3] += (dv3 + self.dv[3]) / two_sr;
-        self.dv[3] = dv3;
-        self.tv[3] = (self.v[3] / (2.0 * vt)).tanh();
+        let dv3 = g * (state.tv[2] - state.tv[3]);
+        state.v[3] += (dv3 + state.dv[3]) / two_sr;
+        state.dv[3] = dv3;
+        state.tv[3] = (state.v[3] / (2.0 * vt)).tanh();
 
-        self.v[3]
+        state.v[3]
     }
 }
 
@@ -232,50 +227,72 @@ impl Default for Lpf {
     }
 }
 
+#[derive(Default)]
+pub struct LpfState {
+    v: [f32; 4],
+    dv: [f32; 4],
+    tv: [f32; 4],
+}
+
+#[derive(Clone)]
 pub struct Delay {
-    buffer: Vec<Sample>,
-    write_pos: usize,
     pub delay_time: Param, // seconds
     pub feedback: Param,
     pub mix: Param, // [0, 1]
 }
 
 impl Delay {
-    pub fn new(buffer_size: usize) -> Self {
+    pub fn new() -> Self {
         Self {
-            buffer: vec![0.0; buffer_size],
-            write_pos: 0,
             delay_time: Param::new(0.25, 0.0, 1.0),
             feedback: Param::new(0.6, 0.0, 1.0),
             mix: Param::new(0.5, 0.0, 1.0),
         }
     }
 
-    pub fn process(&mut self, ctx: &Context, dry: Sample) -> Sample {
+    pub fn process(&self, state: &mut DelayState, ctx: &Context, dry: Sample) -> Sample {
         let delay_samples = (self.delay_time.get() * ctx.sample_rate) as usize;
-        let buffer_len = self.buffer.len();
+        let buffer_len = state.buffer.len();
         debug_assert!(delay_samples <= buffer_len);
 
         let fb = self.feedback.get();
         let mix = self.mix.get();
 
-        let read_pos = if self.write_pos >= delay_samples {
-            self.write_pos - delay_samples
+        let read_pos = if state.write_pos >= delay_samples {
+            state.write_pos - delay_samples
         } else {
-            buffer_len - (delay_samples - self.write_pos)
+            buffer_len - (delay_samples - state.write_pos)
         };
-        let delayed = self.buffer[read_pos];
+        let delayed = state.buffer[read_pos];
 
-        self.buffer[self.write_pos] = dry + delayed * fb;
-        self.write_pos = (self.write_pos + 1) % buffer_len;
+        state.buffer[state.write_pos] = dry + delayed * fb;
+        state.write_pos = (state.write_pos + 1) % buffer_len;
         dry * (1.0 - mix) + delayed * mix
     }
 }
 
-pub struct Flanger {
+impl Default for Delay {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct DelayState {
     buffer: Vec<Sample>,
     write_pos: usize,
-    lfo_phase: f32,
+}
+
+impl DelayState {
+    pub fn new(buffer_size: usize) -> Self {
+        Self {
+            buffer: vec![0.0; buffer_size],
+            write_pos: 0,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Flanger {
     pub rate: Param,  // Hz
     pub depth: Param, // ms
     pub feedback: Param,
@@ -283,11 +300,8 @@ pub struct Flanger {
 }
 
 impl Flanger {
-    pub fn new(buffer_size: usize) -> Self {
+    pub fn new() -> Self {
         Self {
-            buffer: vec![0.0; buffer_size],
-            write_pos: 0,
-            lfo_phase: 0.0,
             rate: Param::new(0.5, 0.05, 5.0),
             depth: Param::new(3.0, 0.1, 10.0),
             feedback: Param::new(0.5, 0.0, 0.95),
@@ -295,10 +309,10 @@ impl Flanger {
         }
     }
 
-    pub fn process(&mut self, ctx: &Context, dry: Sample) -> Sample {
-        let lfo = 1.0 - (2.0 * self.lfo_phase - 1.0).abs();
+    pub fn process(&self, state: &mut FlangerState, ctx: &Context, dry: Sample) -> Sample {
+        let lfo = 1.0 - (2.0 * state.lfo_phase - 1.0).abs();
         let delay_samples = 1.0 + lfo * self.depth.get() * 0.001 * ctx.sample_rate;
-        let buffer_len = self.buffer.len();
+        let buffer_len = state.buffer.len();
         debug_assert!((delay_samples as usize) < buffer_len);
 
         let fb = self.feedback.get();
@@ -306,14 +320,36 @@ impl Flanger {
 
         let delay_int = delay_samples as usize;
         let frac = delay_samples - delay_int as f32;
-        let read_pos = (self.write_pos + buffer_len - delay_int) % buffer_len;
+        let read_pos = (state.write_pos + buffer_len - delay_int) % buffer_len;
         let read_pos_next = (read_pos + buffer_len - 1) % buffer_len;
-        let delayed = self.buffer[read_pos] * (1.0 - frac) + self.buffer[read_pos_next] * frac;
+        let delayed = state.buffer[read_pos] * (1.0 - frac) + state.buffer[read_pos_next] * frac;
 
-        self.buffer[self.write_pos] = dry + delayed * fb;
-        self.write_pos = (self.write_pos + 1) % buffer_len;
-        self.lfo_phase = (self.lfo_phase + self.rate.get() / ctx.sample_rate).fract();
+        state.buffer[state.write_pos] = dry + delayed * fb;
+        state.write_pos = (state.write_pos + 1) % buffer_len;
+        state.lfo_phase = (state.lfo_phase + self.rate.get() / ctx.sample_rate).fract();
         dry * (1.0 - mix) + delayed * mix
+    }
+}
+
+impl Default for Flanger {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub struct FlangerState {
+    buffer: Vec<Sample>,
+    write_pos: usize,
+    lfo_phase: f32,
+}
+
+impl FlangerState {
+    pub fn new(buffer_size: usize) -> Self {
+        Self {
+            buffer: vec![0.0; buffer_size],
+            write_pos: 0,
+            lfo_phase: 0.0,
+        }
     }
 }
 
