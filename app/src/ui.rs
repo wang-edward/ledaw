@@ -93,6 +93,7 @@ pub struct App {
     icons: Icons,
 
     mode: Mode,
+    octave: i8,
     active_notes: HashMap<Key, u8>,
     timeline: TimelineUi,
 }
@@ -171,6 +172,7 @@ impl App {
             engine,
             icons,
             mode: Mode::Normal,
+            octave: 0,
             active_notes: HashMap::new(),
             timeline: TimelineUi::new(tracks),
         }
@@ -180,12 +182,20 @@ impl App {
         let mut eng = self.engine.lock().unwrap();
         match self.mode {
             Mode::Insert => match input {
+                Input::Press {
+                    key: Key::LeftShift,
+                    ..
+                } => self.octave = (self.octave + 1).min(4),
+                Input::Press {
+                    key: Key::LeftSuper,
+                    ..
+                } => self.octave = (self.octave - 1).max(-4),
                 Input::Press { key, .. } => match interface::key_to_midi(key) {
                     Some(note) => {
+                        let note = note.saturating_add_signed(self.octave * 12);
                         self.active_notes.insert(key, note);
                         eng.note_on(note);
                     }
-                    // TODO #139 octave down/up on shift/cmd
                     None if key == Key::Escape => {
                         for (_, note) in self.active_notes.drain() {
                             eng.note_off(note);
