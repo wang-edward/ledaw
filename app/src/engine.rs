@@ -117,11 +117,42 @@ impl Engine {
         let rate = self.sample_rate();
         match &mut self.track_mut(self.timeline.active_track).source {
             TrackSource::Instrument { clips, .. } => {
-                let span = |c: &MidiClip| c.start..c.start + c.length;
-                cut_clips(clips, cut, span, MidiClip::section);
+                cut_clips(
+                    clips,
+                    cut,
+                    |c| c.start..c.start + c.length,
+                    |clip, span| {
+                        let from = span.start - clip.start;
+                        let length = span.end - span.start;
+                        let mut notes = Vec::new();
+                        for &note in &clip.notes {
+                            let start = note.start.saturating_sub(from);
+                            let end = note.end.saturating_sub(from).min(length);
+                            if start < end {
+                                notes.push(Note { start, end, ..note });
+                            }
+                        }
+                        MidiClip {
+                            start: span.start,
+                            length,
+                            notes,
+                        }
+                    },
+                );
             }
             TrackSource::Audio { clips } => {
-                cut_clips(clips, cut, |c| c.start..c.end(rate), AudioClip::section);
+                cut_clips(
+                    clips,
+                    cut,
+                    |c| c.start..c.end(rate),
+                    |clip, span| AudioClip {
+                        start: span.start,
+                        audio: Arc::clone(&clip.audio),
+                        source_frames: Some(
+                            clip.source_frame(span.start)..clip.source_frame(span.end),
+                        ),
+                    },
+                );
             }
         }
     }
@@ -499,35 +530,7 @@ fn cut_clips<T>(
     *clips = kept;
 }
 
-impl MidiClip {
-    fn section(&self, span: Range<Frame>) -> Self {
-        let from = span.start - self.start;
-        let length = span.end - span.start;
-        let mut notes = Vec::new();
-        for &note in &self.notes {
-            let start = note.start.saturating_sub(from);
-            let end = note.end.saturating_sub(from).min(length);
-            if start < end {
-                notes.push(Note { start, end, ..note });
-            }
-        }
-        Self {
-            start: span.start,
-            length,
-            notes,
-        }
-    }
-}
-
 impl AudioClip {
-    fn section(&self, span: Range<Frame>) -> Self {
-        Self {
-            start: span.start,
-            audio: Arc::clone(&self.audio),
-            source_frames: Some(self.source_frame(span.start)..self.source_frame(span.end)),
-        }
-    }
-
     pub(crate) fn sample_index(&self, frame: Frame, ratio: f32) -> usize {
         (self.source_frame(frame) as f32 * ratio) as usize
     }
