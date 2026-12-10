@@ -113,6 +113,19 @@ impl Engine {
         }
     }
 
+    pub(crate) fn delete_range(&mut self, cut: Range<Frame>) {
+        let rate = self.sample_rate();
+        match &mut self.track_mut(self.timeline.active_track).source {
+            TrackSource::Instrument { clips, .. } => {
+                let span = |c: &MidiClip| c.start..c.start + c.length;
+                cut_clips(clips, cut, span, MidiClip::section);
+            }
+            TrackSource::Audio { clips } => {
+                cut_clips(clips, cut, |c| c.start..c.end(rate), AudioClip::section);
+            }
+        }
+    }
+
     pub fn remove_track(&mut self, idx: usize) -> bool {
         if idx < self.timeline.tracks.len() && self.timeline.tracks.len() > 1 && !self.recording {
             self.timeline.tracks.remove(idx);
@@ -423,8 +436,7 @@ impl Track {
                         if frame >= end {
                             break;
                         }
-                        let src_pos = clip.source_frame(frame) as f32 * ratio;
-                        let src_idx = src_pos as usize;
+                        let src_idx = clip.sample_index(frame, ratio);
 
                         if src_idx >= clip.audio.samples.len() {
                             break;
@@ -487,55 +499,39 @@ fn cut_clips<T>(
     *clips = kept;
 }
 
-impl TrackSource {
-    pub(crate) fn delete_range(&mut self, cut: Range<Frame>, sample_rate: f32) {
-        match self {
-            Self::Instrument { clips, .. } => cut_clips(
-                clips,
-                cut,
-                |clip| clip.start..clip.start + clip.length,
-                |clip, span| {
-                    let from = span.start - clip.start;
-                    let to = span.end - clip.start;
-                    let notes = clip
-                        .notes
-                        .iter()
-                        .filter_map(|note| {
-                            let start = note.start.max(from);
-                            let end = note.end.min(to);
-                            (start < end).then(|| Note {
-                                start: start - from,
-                                end: end - from,
-                                note: note.note,
-                            })
-                        })
-                        .collect();
-                    MidiClip {
-                        start: span.start,
-                        length: to - from,
-                        notes,
-                    }
-                },
-            ),
-            Self::Audio { clips } => cut_clips(
-                clips,
-                cut,
-                |clip| clip.start..clip.end(sample_rate),
-                |clip, span| {
-                    let from = clip.source_frame(span.start);
-                    let to = clip.source_frame(span.end);
-                    AudioClip {
-                        start: span.start,
-                        audio: Arc::clone(&clip.audio),
-                        source_frames: Some(from..to),
-                    }
-                },
-            ),
+impl MidiClip {
+    fn section(&self, span: Range<Frame>) -> Self {
+        let from = span.start - self.start;
+        let length = span.end - span.start;
+        let mut notes = Vec::new();
+        for &note in &self.notes {
+            let start = note.start.saturating_sub(from);
+            let end = note.end.saturating_sub(from).min(length);
+            if start < end {
+                notes.push(Note { start, end, ..note });
+            }
+        }
+        Self {
+            start: span.start,
+            length,
+            notes,
         }
     }
 }
 
 impl AudioClip {
+    fn section(&self, span: Range<Frame>) -> Self {
+        Self {
+            start: span.start,
+            audio: Arc::clone(&self.audio),
+            source_frames: Some(self.source_frame(span.start)..self.source_frame(span.end)),
+        }
+    }
+
+    pub(crate) fn sample_index(&self, frame: Frame, ratio: f32) -> usize {
+        (self.source_frame(frame) as f32 * ratio) as usize
+    }
+
     pub(crate) fn end(&self, sample_rate: f32) -> Frame {
         if let Some(span) = &self.source_frames {
             return self.start + (span.end - span.start);
@@ -545,7 +541,7 @@ impl AudioClip {
                 .ceil() as Frame
     }
 
-    pub(crate) fn source_frame(&self, frame: Frame) -> Frame {
+    fn source_frame(&self, frame: Frame) -> Frame {
         self.source_frames.as_ref().map_or(0, |span| span.start) + frame.saturating_sub(self.start)
     }
 

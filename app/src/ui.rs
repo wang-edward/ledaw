@@ -308,21 +308,15 @@ impl TimelineUi {
                             }
                         }
                     }
-                    if let Some(frame) = destination {
+                    if let Some(mut frame) = destination {
                         if deleting {
-                            let start = self.cursor.min(frame);
-                            let end = self.cursor.max(frame);
-                            let rate = eng.sample_rate();
-                            eng.track_mut(eng.timeline.active_track)
-                                .source
-                                .delete_range(start..end, rate);
+                            eng.delete_range(self.cursor.min(frame)..self.cursor.max(frame));
+                            if key == Key::E {
+                                let step = self.grid_step(eng);
+                                frame = (frame - 1) / step * step;
+                            }
                         }
-                        self.cursor = if deleting && key == Key::E {
-                            let step = self.grid_step(eng);
-                            (frame - 1) / step * step
-                        } else {
-                            frame
-                        };
+                        self.cursor = frame;
                         self.cursor_focus(eng);
                     }
                 }
@@ -556,10 +550,11 @@ impl TimelineUi {
                                     * clip.audio.sample_rate
                                     / WIDTH as f32;
 
-                                let last_frame = clip.source_frame(clip.end(eng.sample_rate()) - 1);
-                                let last_idx = (last_frame as f32 * clip.audio.sample_rate
-                                    / eng.sample_rate())
-                                    as usize;
+                                let ratio = clip.audio.sample_rate / eng.sample_rate();
+                                let last =
+                                    clip.sample_index(clip.end(eng.sample_rate()) - 1, ratio);
+                                let samples =
+                                    &clip.audio.samples[..(last + 1).min(clip.audio.samples.len())];
                                 for x in x1..x2 {
                                     let beat = self.frame.left()
                                         + x as f32 / WIDTH as f32 * self.frame.width();
@@ -567,20 +562,12 @@ impl TimelineUi {
                                     let frame =
                                         midi::beats_to_frames(beat, eng.bpm(), eng.sample_rate());
 
-                                    let start_idx = ((clip.source_frame(frame) as f32)
-                                        * clip.audio.sample_rate
-                                        / eng.sample_rate())
-                                        as usize;
-
-                                    let end_idx = ((start_idx as f32 + samples_per_pixel) as usize)
-                                        .min(last_idx + 1);
-
                                     let start_idx =
-                                        start_idx.min(last_idx).min(clip.audio.samples.len() - 1);
-                                    let end_idx =
-                                        end_idx.max(start_idx + 1).min(clip.audio.samples.len());
+                                        clip.sample_index(frame, ratio).min(samples.len() - 1);
+                                    let end_idx = (start_idx as f32 + samples_per_pixel) as usize;
+                                    let end_idx = end_idx.max(start_idx + 1).min(samples.len());
 
-                                    let (min, max) = clip.audio.samples[start_idx..end_idx]
+                                    let (min, max) = samples[start_idx..end_idx]
                                         .iter()
                                         .fold((0.0f32, 0.0f32), |(min, max), sample| {
                                             (min.min(*sample), max.max(*sample))
