@@ -48,20 +48,6 @@ impl BeatFrame {
     }
 }
 
-#[derive(Clone, Copy)]
-struct BeatWindow {
-    start: f32,
-    len: f32,
-}
-impl BeatWindow {
-    fn left(&self) -> f32 {
-        self.start
-    }
-    fn right(&self) -> f32 {
-        self.start + self.len
-    }
-}
-
 pub struct Icons {
     map: HashMap<&'static str, Texture2D>,
 }
@@ -109,7 +95,7 @@ struct TimelineUi {
     screen: TimelineScreen,
     frame: BeatFrame,
     bar_width: f32,
-    cursor: BeatWindow,
+    cursor: midi::Frame,
     step_size: f32,
     tracks: Vec<TrackUi>,
 }
@@ -231,6 +217,14 @@ impl App {
         if eng.recording {
             d.draw_rectangle_lines(1, 1, WIDTH - 2, HEIGHT - 2, Color::RED);
         }
+        if self.timeline.screen == TimelineScreen::Overview && !eng.playing && !eng.recording {
+            let beat = frames_to_beats(self.timeline.cursor, eng.bpm(), eng.sample_rate());
+            let frame = &self.timeline.frame;
+            let x = ((beat - frame.left()) / frame.width() * WIDTH as f32) as i32;
+            let y = HEADER_HEIGHT + eng.timeline.active_track as i32 * ROW_HEIGHT;
+            let width = (self.timeline.step_size / frame.width() * WIDTH as f32) as i32;
+            d.draw_rectangle_lines(x, y, width.max(1), ROW_HEIGHT, Color::RED);
+        }
     }
 }
 
@@ -243,51 +237,79 @@ impl TimelineUi {
                 radius: 8.0,
             },
             bar_width: 4.0,
-            cursor: BeatWindow {
-                start: 0.0,
-                len: 4.0,
-            },
+            cursor: 0,
             step_size: 4.0,
             tracks,
         }
     }
 
-    fn cursor_focus(&mut self) {
-        if self.cursor.left() < self.frame.left() {
-            self.frame.center -= self.frame.left() - self.cursor.left();
-        } else if self.cursor.right() > self.frame.right() {
-            self.frame.center += self.cursor.right() - self.frame.right();
+    fn cursor_focus(&mut self, eng: &Engine) {
+        let beat = frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate());
+        if beat < self.frame.left() {
+            self.frame.center = beat + self.frame.radius;
+        } else if beat + self.step_size > self.frame.right() {
+            self.frame.center = beat + self.step_size - self.frame.radius;
         }
     }
 
     fn seek_to_cursor(&mut self, eng: &mut Engine) {
-        eng.set_playhead(midi::beats_to_frames(
-            self.cursor.left(),
-            eng.bpm(),
-            eng.sample_rate(),
-        ));
-        self.frame.center = self.cursor.left();
+        eng.set_playhead(self.cursor);
+        self.frame.center = frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate());
     }
 
     fn cursor_to_playhead(&mut self, eng: &Engine) {
-        let beat = frames_to_beats(eng.timeline.playhead, eng.bpm(), eng.sample_rate());
-        self.cursor.start = (beat / self.bar_width).floor() * self.bar_width;
-        self.frame.center = beat;
-        self.cursor_focus();
+        let bar = midi::beats_to_frames(self.bar_width, eng.bpm(), eng.sample_rate()).max(1);
+        self.cursor = eng.timeline.playhead / bar * bar;
+        self.cursor_focus(eng);
     }
 
     fn handle_input(&mut self, input: Input, eng: &mut Engine) {
         match (self.screen, input) {
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
-                (Key::E, _) => self.screen = TimelineScreen::MidiEditor,
-                (Key::H, _) if !eng.playing && !eng.recording => {
-                    self.cursor.start = (self.cursor.start - self.step_size).max(0.0);
-                    self.cursor_focus();
+                (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
+                (Key::W | Key::B | Key::E, _) if !eng.playing => {
+                    let mut destination = None;
+                    let mut consider = |start: midi::Frame, end: midi::Frame| match key {
+                        Key::B if start < self.cursor => {
+                            destination = Some(start.max(destination.unwrap_or(start)))
+                        }
+                        Key::W if start > self.cursor => {
+                            destination = Some(start.min(destination.unwrap_or(start)))
+                        }
+                        Key::E if end > self.cursor => {
+                            destination = Some(end.min(destination.unwrap_or(end)))
+                        }
+                        _ => {}
+                    };
+                    if let Some(track) = eng.tracks().get(eng.timeline.active_track) {
+                        match &track.source {
+                            TrackSource::Instrument { clips, .. } => {
+                                for clip in clips {
+                                    consider(clip.start, clip.start + clip.length);
+                                }
+                            }
+                            TrackSource::Audio { clips } => {
+                                for clip in clips {
+                                    consider(clip.start, clip.end(eng.sample_rate()));
+                                }
+                            }
+                        }
+                    }
+                    if let Some(frame) = destination {
+                        self.cursor = frame;
+                        self.cursor_focus(eng);
+                    }
                 }
-                (Key::L, _) if !eng.playing && !eng.recording => {
-                    self.cursor.start += self.step_size;
-                    self.cursor_focus();
+                (Key::H | Key::L, _) if !eng.playing => {
+                    let step =
+                        midi::beats_to_frames(self.step_size, eng.bpm(), eng.sample_rate()).max(1);
+                    self.cursor = if key == Key::H {
+                        self.cursor.saturating_sub(1) / step * step
+                    } else {
+                        (self.cursor / step + 1) * step
+                    };
+                    self.cursor_focus(eng);
                 }
                 (Key::J, _) if !eng.recording => {
                     let at = eng.timeline.active_track;
@@ -311,8 +333,8 @@ impl TimelineUi {
                     }
                 }
                 (Key::Backspace, _) if !eng.playing && !eng.recording => {
-                    self.cursor.start = 0.0;
-                    self.cursor_focus();
+                    self.cursor = 0;
+                    self.cursor_focus(eng);
                 }
                 (Key::R, _) => {
                     if eng.recording {
@@ -326,7 +348,7 @@ impl TimelineUi {
                 (Key::O, Mods::None) if eng.track_count() < crate::engine::MAX_TRACKS => {
                     let track = crate::engine::Track::new(TrackSource::Instrument {
                         instrument: Instrument::Sampler(Sampler::default()),
-                        notes: Vec::new(),
+                        clips: Vec::new(),
                     });
                     let track_ui = TrackUi::new(&track.source);
                     if eng.add_track(track) {
@@ -383,7 +405,11 @@ impl TimelineUi {
                     self.frame.center = b;
                 }
 
-                let position = if eng.playing { b } else { self.cursor.left() };
+                let position = if eng.playing {
+                    b
+                } else {
+                    frames_to_beats(self.cursor, eng.bpm(), eng.sample_rate())
+                };
                 let bar = (position / self.bar_width).floor() as i32;
                 let beat_in_bar = (position % self.bar_width) as i32;
                 let label = format!("{}.{}", bar + 1, beat_in_bar + 1);
@@ -407,20 +433,61 @@ impl TimelineUi {
                     let row_y = i as i32 * ROW_HEIGHT + HEADER_HEIGHT;
                     d.draw_rectangle_lines(0, row_y, WIDTH, ROW_HEIGHT, Color::DARKGRAY);
                     match &eng.track(i).source {
-                        TrackSource::Instrument { notes, .. } => {
-                            for note in notes {
-                                let sb = frames_to_beats(note.start, eng.bpm(), eng.sample_rate());
-                                let eb = frames_to_beats(note.end, eng.bpm(), eng.sample_rate());
-                                if eb < self.frame.left() || sb > self.frame.right() {
+                        TrackSource::Instrument { clips, .. } => {
+                            for clip in clips {
+                                let start =
+                                    frames_to_beats(clip.start, eng.bpm(), eng.sample_rate());
+                                let end = frames_to_beats(
+                                    clip.start + clip.length,
+                                    eng.bpm(),
+                                    eng.sample_rate(),
+                                );
+                                if end < self.frame.left() || start > self.frame.right() {
                                     continue;
                                 }
-                                let lp = (sb - self.frame.left()) / self.frame.width();
-                                let rp = (eb - self.frame.left()) / self.frame.width();
-                                let x1 = (lp * w).max(0.0) as i32;
-                                let x2 = (rp * w).min(w) as i32;
-                                let slot = 23 - (note.note % 24) as i32;
-                                let ny = row_y + 2 + slot;
-                                d.draw_line(x1, ny, x2.max(x1 + 1), ny, Color::GREEN);
+                                let x1 = ((start - self.frame.left()) / self.frame.width() * w)
+                                    .max(0.0) as i32;
+                                let x2 = ((end - self.frame.left()) / self.frame.width() * w).min(w)
+                                    as i32;
+                                d.draw_rectangle(
+                                    x1,
+                                    row_y + 1,
+                                    (x2 - x1).max(1),
+                                    ROW_HEIGHT - 2,
+                                    Color::new(0, 96, 48, 80),
+                                );
+                                d.draw_rectangle_lines(
+                                    x1,
+                                    row_y + 1,
+                                    (x2 - x1).max(1),
+                                    ROW_HEIGHT - 2,
+                                    Color::DARKGREEN,
+                                );
+                                for note in &clip.notes {
+                                    if note.start >= clip.length {
+                                        continue;
+                                    }
+                                    let sb = frames_to_beats(
+                                        clip.start + note.start,
+                                        eng.bpm(),
+                                        eng.sample_rate(),
+                                    );
+                                    let eb = frames_to_beats(
+                                        clip.start + note.end.min(clip.length),
+                                        eng.bpm(),
+                                        eng.sample_rate(),
+                                    );
+                                    if eb < self.frame.left() || sb > self.frame.right() {
+                                        continue;
+                                    }
+                                    let lp = (sb - self.frame.left()) / self.frame.width();
+                                    let rp = (eb - self.frame.left()) / self.frame.width();
+                                    let x1 = (lp * w).max(0.0) as i32;
+                                    let x2 = (rp * w).min(w) as i32;
+                                    let slot = 23 - (note.note % 24) as i32;
+                                    let ny = row_y + 2 + slot;
+                                    d.draw_line(x1, ny, x2.max(x1 + 1), ny, Color::GREEN);
+                                }
                             }
                         }
                         TrackSource::Audio { clips } => {
@@ -429,14 +496,10 @@ impl TimelineUi {
                                     continue;
                                 }
 
-                                let clip_frames = (clip.audio.samples.len() as f32
-                                    * eng.sample_rate()
-                                    / clip.audio.sample_rate)
-                                    as u64;
                                 let start =
                                     frames_to_beats(clip.start, eng.bpm(), eng.sample_rate());
                                 let end = frames_to_beats(
-                                    clip.start + clip_frames,
+                                    clip.end(eng.sample_rate()),
                                     eng.bpm(),
                                     eng.sample_rate(),
                                 );
@@ -517,21 +580,10 @@ impl TimelineUi {
                     }
                 }
 
-                let row = eng.timeline.active_track as i32;
-                let y = row * ROW_HEIGHT + HEADER_HEIGHT;
-
                 if self.frame.left() < b && b < self.frame.right() {
                     let pct = (b - self.frame.left()) / self.frame.width();
                     let x = (pct * w) as i32;
                     d.draw_line(x, HEADER_HEIGHT, x, HEIGHT, Color::WHITE);
-                }
-
-                if !eng.playing && !eng.recording {
-                    let lp = (self.cursor.left() - self.frame.left()) / self.frame.width();
-                    let rp = (self.cursor.right() - self.frame.left()) / self.frame.width();
-                    let lx = (lp * w) as i32;
-                    let rx = (rp * w) as i32;
-                    d.draw_rectangle_lines(lx, y, rx - lx, ROW_HEIGHT, Color::ORANGE);
                 }
             }
             TimelineScreen::MidiEditor => {

@@ -12,7 +12,7 @@ fn main() {
     use ledaw::audio::AudioBuffer;
     use ledaw::audio_in;
     use ledaw::audio_out;
-    use ledaw::engine::{AudioClip, Engine, Track, TrackSource};
+    use ledaw::engine::{AudioClip, Engine, MidiClip, Track, TrackSource};
     use ledaw::instrument::Instrument;
     use ledaw::instrument::juno::Juno;
     use ledaw::instrument::sampler::Sampler;
@@ -61,11 +61,19 @@ fn main() {
     let mut engine = Engine::new(sr, tempo);
     engine.add_track(Track::new(TrackSource::Instrument {
         instrument: Instrument::Sampler(Sampler::default()),
-        notes: lead.to_vec(),
+        clips: vec![MidiClip {
+            start: 0,
+            length: beats_to_frames(16.0, tempo, sr),
+            notes: lead.to_vec(),
+        }],
     }));
     engine.add_track(Track::new(TrackSource::Instrument {
         instrument: Instrument::Juno(Juno::default()),
-        notes: bass.to_vec(),
+        clips: vec![MidiClip {
+            start: 0,
+            length: beats_to_frames(16.0, tempo, sr),
+            notes: bass.to_vec(),
+        }],
     }));
 
     let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/pierre.wav"));
