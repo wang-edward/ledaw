@@ -176,11 +176,19 @@ impl Engine {
             .filter_map(move |(note, start)| {
                 start.map(|start| Note {
                     start,
-                    end: self.timeline.playhead,
+                    end: self.timeline.playhead - self.record_start,
                     note: note as u8,
                 })
             });
-        self.record_buffer.iter().copied().chain(held_notes)
+        self.record_buffer
+            .iter()
+            .copied()
+            .chain(held_notes)
+            .map(move |note| Note {
+                start: note.start + self.record_start,
+                end: note.end + self.record_start,
+                note: note.note,
+            })
     }
 
     /// Accept interleaved input frames from the audio-input callback.
