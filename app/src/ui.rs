@@ -448,7 +448,7 @@ impl TimelineUi {
                 d.draw_text("TIMELINE_OVERVIEW", 30, 30, 10, Color::LIGHTGRAY);
                 match self.pending {
                     Some(Operator::Delete) => d.draw_text("d", 2, 1, 10, Color::RED),
-                    Some(Operator::Yank) => d.draw_text("y", 2, 1, 10, Color::RED),
+                    Some(Operator::Yank) => d.draw_text("y", 2, 1, 10, Color::YELLOW),
                     None => {}
                 }
                 let w = WIDTH as f32;
