@@ -291,6 +291,17 @@ impl TimelineUi {
                 (Key::Y, Mods::None) if !eng.playing && operator.is_none() => {
                     self.pending = Some(Operator::Yank)
                 }
+                (Key::Y, Mods::None) if matches!(operator, Some(Operator::Yank)) => {
+                    let first = match &eng.track(eng.timeline.active_track).source {
+                        TrackSource::Instrument { clips, .. } => {
+                            clips.iter().map(|c| c.start).min()
+                        }
+                        TrackSource::Audio { clips } => clips.iter().map(|c| c.start).min(),
+                    };
+                    if let Some(first) = first {
+                        eng.cut(first..midi::Frame::MAX, false);
+                    }
+                }
                 (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
@@ -349,11 +360,20 @@ impl TimelineUi {
                 }
                 (Key::H | Key::L, _) if !eng.playing => {
                     let step = self.grid_step(eng);
-                    self.cursor = if key == Key::H {
+                    let frame = if key == Key::H {
                         self.cursor.saturating_sub(1) / step * step
                     } else {
                         (self.cursor / step + 1) * step
                     };
+                    let range = self.cursor.min(frame)..self.cursor.max(frame) + step;
+                    match operator {
+                        None => self.cursor = frame,
+                        Some(Operator::Delete) => {
+                            eng.cut(range, true);
+                            self.cursor = self.cursor.min(frame);
+                        }
+                        Some(Operator::Yank) => eng.cut(range, false),
+                    }
                     self.cursor_focus(eng);
                 }
                 (Key::J, _) if !eng.recording => {
