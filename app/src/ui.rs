@@ -31,7 +31,6 @@ enum Mode {
     Insert,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Operator {
     Delete,
     Yank,
