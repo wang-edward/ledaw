@@ -97,3 +97,5 @@ env/
 # Testing and caches
 .pytest_cache/
 .mypy_cache/
+flamegraph.svg
+cargo-flamegraph.trace

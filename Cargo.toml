@@ -2,3 +2,7 @@
 members = ["app", "firmware", "protocol"]
 default-members = ["app", "protocol"]
 resolver = "3"
+
+[profile.profiling]
+inherits = "release"
+debug = true
