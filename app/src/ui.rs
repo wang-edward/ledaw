@@ -377,6 +377,23 @@ impl TimelineUi {
                         eng.toggle_play();
                     }
                 }
+                (Key::X, _) if !eng.playing => {
+                    let span = match &eng.track(eng.timeline.active_track).source {
+                        TrackSource::Instrument { clips, .. } => clips
+                            .iter()
+                            .rev()
+                            .map(|c| c.start..c.start + c.length)
+                            .find(|span| span.contains(&self.cursor)),
+                        TrackSource::Audio { clips } => clips
+                            .iter()
+                            .rev()
+                            .map(|c| c.start..c.end(eng.sample_rate()))
+                            .find(|span| span.contains(&self.cursor)),
+                    };
+                    if let Some(span) = span {
+                        eng.cut(span, true);
+                    }
+                }
                 (Key::Backspace, _) if !eng.playing && !eng.recording => {
                     self.cursor = 0;
                     self.cursor_focus(eng);
