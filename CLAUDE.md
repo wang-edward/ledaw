@@ -23,6 +23,20 @@ The API of
 - render
 shouldn't be changed (i.e. don't split handle_input into handle_turn, don't split render into ...)
 
+When I tell you to make a new app feature:
+- write the code for it
+- copy the patch onto the cm4
+- then compile and run it so I can try it out without doing intermediate work
+
+PRs should be prefixed by what component they touch. Examples:
+- [app]
+- [fw]
+- [hw]
+- [protocol]
+- [leOS] (external/pi-gen)
+- [ci]
+
+
 # Philosophy
 The desktop emulates the hw app, not the other way around.
 Design around what the hardware does and then map desktop keys onto them
