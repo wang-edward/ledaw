@@ -33,6 +33,12 @@ pub struct Engine {
     record_start: Frame,
     audio_record_sample_rate: f32,
     audio_record_buffer: Vec<Sample>,
+    clipboard: Option<Clipboard>,
+}
+
+enum Clipboard {
+    Midi(Vec<MidiClip>),
+    Audio(Vec<AudioClip>),
 }
 
 pub struct Timeline {
@@ -57,12 +63,14 @@ pub enum TrackSource {
     },
 }
 
+#[derive(Clone)]
 pub struct MidiClip {
     pub start: Frame,
     pub length: Frame,
     pub notes: Vec<Note>,
 }
 
+#[derive(Clone)]
 pub struct AudioClip {
     pub(crate) start: Frame,
     pub(crate) audio: Arc<AudioBuffer>,
@@ -83,6 +91,7 @@ impl Engine {
             record_start: 0,
             audio_record_sample_rate: sample_rate,
             audio_record_buffer: Vec::with_capacity((sample_rate * 60.0 * 3.0) as usize), // preallocate 3 minutes
+            clipboard: None,
         }
     }
 
@@ -113,15 +122,16 @@ impl Engine {
         }
     }
 
-    pub(crate) fn delete_range(&mut self, cut: Range<Frame>) {
+    pub(crate) fn cut(&mut self, cut: Range<Frame>, delete: bool) {
         let rate = self.sample_rate();
-        match &mut self.track_mut(self.timeline.active_track).source {
+        match &mut self.timeline.tracks[self.timeline.active_track].source {
             TrackSource::Instrument { clips, .. } => {
-                cut_clips(
+                let copied = cut_clips(
                     clips,
                     cut,
+                    delete,
                     |c| c.start..c.start + c.length,
-                    |clip, span| {
+                    |clip, span, start| {
                         let from = span.start - clip.start;
                         let length = span.end - span.start;
                         let mut notes = Vec::new();
@@ -133,27 +143,55 @@ impl Engine {
                             }
                         }
                         MidiClip {
-                            start: span.start,
+                            start,
                             length,
                             notes,
                         }
                     },
                 );
+                if !copied.is_empty() {
+                    self.clipboard = Some(Clipboard::Midi(copied));
+                }
             }
             TrackSource::Audio { clips } => {
-                cut_clips(
+                let copied = cut_clips(
                     clips,
                     cut,
+                    delete,
                     |c| c.start..c.end(rate),
-                    |clip, span| AudioClip {
-                        start: span.start,
+                    |clip, span, start| AudioClip {
+                        start,
                         audio: Arc::clone(&clip.audio),
                         source_frames: Some(
                             clip.source_frame(span.start)..clip.source_frame(span.end),
                         ),
                     },
                 );
+                if !copied.is_empty() {
+                    self.clipboard = Some(Clipboard::Audio(copied));
+                }
             }
+        }
+    }
+
+    pub(crate) fn paste(&mut self, at: Frame) {
+        match (
+            &mut self.timeline.tracks[self.timeline.active_track].source,
+            &self.clipboard,
+        ) {
+            (TrackSource::Instrument { clips, .. }, Some(Clipboard::Midi(copied))) => {
+                clips.extend(copied.iter().map(|c| MidiClip {
+                    start: at + c.start,
+                    ..c.clone()
+                }));
+            }
+            (TrackSource::Audio { clips }, Some(Clipboard::Audio(copied))) => {
+                clips.extend(copied.iter().map(|c| AudioClip {
+                    start: at + c.start,
+                    ..c.clone()
+                }));
+            }
+            _ => {}
         }
     }
 
@@ -518,24 +556,33 @@ impl Track {
 fn cut_clips<T>(
     clips: &mut Vec<T>,
     cut: Range<Frame>,
+    delete: bool,
     bounds: impl Fn(&T) -> Range<Frame>,
-    section: impl Fn(&T, Range<Frame>) -> T,
-) {
+    section: impl Fn(&T, Range<Frame>, Frame) -> T,
+) -> Vec<T> {
     let mut kept = Vec::with_capacity(clips.len());
+    let mut copied = Vec::new();
     for clip in clips.drain(..) {
         let span = bounds(&clip);
         if span.end <= cut.start || span.start >= cut.end {
             kept.push(clip);
         } else {
-            if span.start < cut.start {
-                kept.push(section(&clip, span.start..cut.start));
-            }
-            if cut.end < span.end {
-                kept.push(section(&clip, cut.end..span.end));
+            let overlap = span.start.max(cut.start)..span.end.min(cut.end);
+            copied.push(section(&clip, overlap.clone(), overlap.start - cut.start));
+            if delete {
+                if span.start < cut.start {
+                    kept.push(section(&clip, span.start..cut.start, span.start));
+                }
+                if cut.end < span.end {
+                    kept.push(section(&clip, cut.end..span.end, cut.end));
+                }
+            } else {
+                kept.push(clip);
             }
         }
     }
     *clips = kept;
+    copied
 }
 
 impl AudioClip {
