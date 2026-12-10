@@ -312,10 +312,8 @@ impl TimelineUi {
                             eng.track_mut(eng.timeline.active_track)
                                 .source
                                 .delete_range(start..end, rate);
-                            self.cursor = start;
-                        } else {
-                            self.cursor = frame;
                         }
+                        self.cursor = frame;
                         self.cursor_focus(eng);
                     }
                 }
