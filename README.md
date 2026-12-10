@@ -25,6 +25,12 @@ cargo l          # run clippy
 cargo l-fw       # run clippy on firmware
 ```
 
+profile (needs `cargo install flamegraph`, writes flamegraph.svg)
+```sh
+cargo flame ledaw          # profile the desktop app while you use it
+cargo flame fuzz -- 1      # profile fuzz seed 1
+```
+
 ## Firmware
 
 see [`firmware/README.md`](firmware/README.md) for flashing the rp2350.

@@ -9,3 +9,4 @@ build-cm4 = "build -p ledaw --release -F hw"
 build-fw = ["build", "-p", "firmware", "--config", "firmware/.cargo/config.toml"]
 fw = ["run", "-p", "firmware", "--config", "firmware/.cargo/config.toml"]
 hil = "test -p protocol -F hil --test hil"
+flame = "flamegraph --root --profile profiling -p ledaw --bin"
