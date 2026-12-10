@@ -292,7 +292,15 @@ impl TimelineUi {
                     self.pending = Some(Operator::Yank)
                 }
                 (Key::Y, Mods::None) if matches!(operator, Some(Operator::Yank)) => {
-                    eng.cut(0..midi::Frame::MAX, false)
+                    let first = match &eng.track(eng.timeline.active_track).source {
+                        TrackSource::Instrument { clips, .. } => {
+                            clips.iter().map(|c| c.start).min()
+                        }
+                        TrackSource::Audio { clips } => clips.iter().map(|c| c.start).min(),
+                    };
+                    if let Some(first) = first {
+                        eng.cut(first..midi::Frame::MAX, false);
+                    }
                 }
                 (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
