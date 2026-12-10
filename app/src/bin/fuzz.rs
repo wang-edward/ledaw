@@ -2,11 +2,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use raylib::prelude::*;
 
+use ledaw::audio::AudioBuffer;
 use ledaw::input::{Input, Mods, POLL_KEYS};
 use ledaw::instrument::{Instrument, InstrumentKind};
 use ledaw::interface::{HEIGHT, WIDTH};
-use ledaw::midi::beats_to_frames;
-use ledaw::project::{Project, Track, TrackSource};
+use ledaw::midi::{Note, beats_to_frames};
+use ledaw::project::{AudioClip, MidiClip, Project, Track, TrackSource};
 use ledaw::session::Session;
 use ledaw::ui::{App, Icons};
 
@@ -81,6 +82,38 @@ fn main() {
                 delta: if rng.coin() { -1 } else { 1 },
             },
         });
+
+        if rng.below(200) == 0 {
+            let session = app.session();
+            let track = rng.below(session.track_count() as u64) as usize;
+            let start = beats_to_frames(rng.below(64) as f32, tempo, sr);
+            let length = beats_to_frames(1.0 + rng.below(4) as f32, tempo, sr);
+            match &mut session.track_mut(track).source {
+                TrackSource::Instrument { clips, .. } => clips.push(MidiClip {
+                    start,
+                    length,
+                    notes: (0..rng.below(8))
+                        .map(|_| {
+                            let start = rng.below(length);
+                            Note {
+                                start,
+                                end: start + 1 + rng.below(length),
+                                note: rng.below(128) as u8,
+                            }
+                        })
+                        .collect(),
+                }),
+                TrackSource::Audio { clips } => clips.push(AudioClip::new(
+                    start,
+                    AudioBuffer {
+                        samples: (0..length)
+                            .map(|_| rng.below(2001) as f32 / 1000.0 - 1.0)
+                            .collect(),
+                        sample_rate: if rng.coin() { sr } else { 44_100.0 },
+                    },
+                )),
+            }
+        }
 
         let frames = match rng.below(100) {
             0 => beats_to_frames(0.1 + rng.below(10) as f32 * 0.1, tempo, sr) as usize,
