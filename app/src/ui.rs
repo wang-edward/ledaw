@@ -355,6 +355,7 @@ impl TimelineUi {
                         eng.toggle_play();
                     }
                 }
+                (Key::X, _) if !eng.playing && !eng.recording => eng.delete_clip(self.cursor),
                 (Key::Backspace, _) if !eng.playing && !eng.recording => {
                     self.cursor = 0;
                     self.cursor_focus(eng);

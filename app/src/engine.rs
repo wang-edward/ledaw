@@ -157,6 +157,28 @@ impl Engine {
         }
     }
 
+    pub(crate) fn delete_clip(&mut self, at: Frame) {
+        let rate = self.sample_rate();
+        match &mut self.track_mut(self.timeline.active_track).source {
+            TrackSource::Instrument { clips, .. } => {
+                if let Some(i) = clips
+                    .iter()
+                    .rposition(|c| c.start <= at && at < c.start + c.length)
+                {
+                    clips.remove(i);
+                }
+            }
+            TrackSource::Audio { clips } => {
+                if let Some(i) = clips
+                    .iter()
+                    .rposition(|c| c.start <= at && at < c.end(rate))
+                {
+                    clips.remove(i);
+                }
+            }
+        }
+    }
+
     pub fn remove_track(&mut self, idx: usize) -> bool {
         if idx < self.timeline.tracks.len() && self.timeline.tracks.len() > 1 && !self.recording {
             self.timeline.tracks.remove(idx);

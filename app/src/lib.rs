@@ -205,6 +205,36 @@ mod tests {
     }
 
     #[test]
+    fn delete_clip_removes_clip_under_cursor() {
+        use crate::engine::{Engine, Track, TrackSource};
+        use crate::instrument::Instrument;
+        let mut engine = Engine::new(SR, 120.0);
+        engine.add_track(Track::new(TrackSource::Instrument {
+            instrument: Instrument::Sampler(Sampler::default()),
+            clips: vec![
+                MidiClip {
+                    start: 100,
+                    length: 50,
+                    notes: Vec::new(),
+                },
+                MidiClip {
+                    start: 300,
+                    length: 50,
+                    notes: Vec::new(),
+                },
+            ],
+        }));
+        engine.delete_clip(200);
+        engine.delete_clip(350);
+        engine.delete_clip(120);
+        let TrackSource::Instrument { clips, .. } = &engine.track(0).source else {
+            unreachable!()
+        };
+        assert_eq!(clips.len(), 1);
+        assert_eq!(clips[0].start, 300);
+    }
+
+    #[test]
     fn beats_frames_round_trip() {
         let f = midi::beats_to_frames(4.0, 120.0, SR);
         let b = midi::frames_to_beats(f, 120.0, SR);
