@@ -283,20 +283,18 @@ impl TimelineUi {
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {
                     let mut destination = None;
                     let mut track_end = 0;
-                    let mut consider = |start: midi::Frame, end: midi::Frame| {
-                        track_end = track_end.max(end);
-                        match key {
-                            Key::B if start < self.cursor => {
-                                destination = Some(start.max(destination.unwrap_or(start)))
-                            }
-                            Key::W if start > self.cursor => {
-                                destination = Some(start.min(destination.unwrap_or(start)))
-                            }
-                            Key::E if end > self.cursor => {
-                                destination = Some(end.min(destination.unwrap_or(end)))
-                            }
-                            _ => {}
+                    let mut consider = |start: midi::Frame, end: midi::Frame| match key {
+                        Key::B if start < self.cursor => {
+                            destination = Some(start.max(destination.unwrap_or(start)))
                         }
+                        Key::W if start > self.cursor => {
+                            destination = Some(start.min(destination.unwrap_or(start)))
+                        }
+                        Key::E if end > self.cursor => {
+                            destination = Some(end.min(destination.unwrap_or(end)))
+                        }
+                        Key::W => track_end = track_end.max(end),
+                        _ => {}
                     };
                     if let Some(track) = eng.tracks().get(eng.timeline.active_track) {
                         match &track.source {
@@ -457,37 +455,39 @@ impl TimelineUi {
                     bar_pos += self.bar_width;
                 }
 
+                let visible_span = |start, end| {
+                    let beat = |frame| frames_to_beats(frame, eng.bpm(), eng.sample_rate());
+                    let (left, right) = (beat(start), beat(end));
+                    if right < self.frame.left() || left > self.frame.right() {
+                        return None;
+                    }
+                    let x = |beat| ((beat - self.frame.left()) / self.frame.width() * w) as i32;
+                    let x1 = x(left).max(0);
+                    Some((x1, x(right).min(WIDTH).max(x1 + 1)))
+                };
+
                 for i in 0..num_rows {
                     let row_y = i as i32 * ROW_HEIGHT + HEADER_HEIGHT;
                     d.draw_rectangle_lines(0, row_y, WIDTH, ROW_HEIGHT, Color::DARKGRAY);
                     match &eng.track(i).source {
                         TrackSource::Instrument { clips, .. } => {
                             for clip in clips {
-                                let start =
-                                    frames_to_beats(clip.start, eng.bpm(), eng.sample_rate());
-                                let end = frames_to_beats(
-                                    clip.start + clip.length,
-                                    eng.bpm(),
-                                    eng.sample_rate(),
-                                );
-                                if end < self.frame.left() || start > self.frame.right() {
+                                let Some((x1, x2)) =
+                                    visible_span(clip.start, clip.start + clip.length)
+                                else {
                                     continue;
-                                }
-                                let x1 = ((start - self.frame.left()) / self.frame.width() * w)
-                                    .max(0.0) as i32;
-                                let x2 = ((end - self.frame.left()) / self.frame.width() * w).min(w)
-                                    as i32;
+                                };
                                 d.draw_rectangle(
                                     x1,
                                     row_y + 1,
-                                    (x2 - x1).max(1),
+                                    x2 - x1,
                                     ROW_HEIGHT - 2,
                                     Color::new(0, 96, 48, 80),
                                 );
                                 d.draw_rectangle_lines(
                                     x1,
                                     row_y + 1,
-                                    (x2 - x1).max(1),
+                                    x2 - x1,
                                     ROW_HEIGHT - 2,
                                     Color::DARKGREEN,
                                 );
@@ -495,26 +495,15 @@ impl TimelineUi {
                                     if note.start >= clip.length {
                                         continue;
                                     }
-                                    let sb = frames_to_beats(
+                                    let Some((x1, x2)) = visible_span(
                                         clip.start + note.start,
-                                        eng.bpm(),
-                                        eng.sample_rate(),
-                                    );
-                                    let eb = frames_to_beats(
                                         clip.start + note.end.min(clip.length),
-                                        eng.bpm(),
-                                        eng.sample_rate(),
-                                    );
-                                    if eb < self.frame.left() || sb > self.frame.right() {
+                                    ) else {
                                         continue;
-                                    }
-                                    let lp = (sb - self.frame.left()) / self.frame.width();
-                                    let rp = (eb - self.frame.left()) / self.frame.width();
-                                    let x1 = (lp * w).max(0.0) as i32;
-                                    let x2 = (rp * w).min(w) as i32;
+                                    };
                                     let slot = 23 - (note.note % 24) as i32;
                                     let ny = row_y + 2 + slot;
-                                    d.draw_line(x1, ny, x2.max(x1 + 1), ny, Color::GREEN);
+                                    d.draw_line(x1, ny, x2, ny, Color::GREEN);
                                 }
                             }
                         }
@@ -524,25 +513,11 @@ impl TimelineUi {
                                     continue;
                                 }
 
-                                let start =
-                                    frames_to_beats(clip.start, eng.bpm(), eng.sample_rate());
-                                let end = frames_to_beats(
-                                    clip.end(eng.sample_rate()),
-                                    eng.bpm(),
-                                    eng.sample_rate(),
-                                );
-                                if end < self.frame.left() || start > self.frame.right() {
+                                let Some((x1, x2)) =
+                                    visible_span(clip.start, clip.end(eng.sample_rate()))
+                                else {
                                     continue;
-                                }
-
-                                let x1 = (((start - self.frame.left()) / self.frame.width()
-                                    * WIDTH as f32)
-                                    .max(0.0)) as i32;
-                                let x2 = (((end - self.frame.left()) / self.frame.width()
-                                    * WIDTH as f32)
-                                    .min(WIDTH as f32))
-                                    as i32;
-                                let x2 = x2.max(x1 + 1);
+                                };
                                 let center = row_y + ROW_HEIGHT / 2;
                                 let amplitude = ROW_HEIGHT / 2 - 3;
 
@@ -591,18 +566,12 @@ impl TimelineUi {
 
                     if eng.is_recording_track(i) {
                         for note in eng.recording_preview_notes() {
-                            let sb = frames_to_beats(note.start, eng.bpm(), eng.sample_rate());
-                            let eb = frames_to_beats(note.end, eng.bpm(), eng.sample_rate());
-                            if eb < self.frame.left() || sb > self.frame.right() {
+                            let Some((x1, x2)) = visible_span(note.start, note.end) else {
                                 continue;
-                            }
-                            let lp = (sb - self.frame.left()) / self.frame.width();
-                            let rp = (eb - self.frame.left()) / self.frame.width();
-                            let x1 = (lp * w).max(0.0) as i32;
-                            let x2 = (rp * w).min(w) as i32;
+                            };
                             let slot = 23 - (note.note % 24) as i32;
                             let ny = row_y + 2 + slot;
-                            d.draw_line(x1, ny, x2.max(x1 + 1), ny, Color::RED);
+                            d.draw_line(x1, ny, x2, ny, Color::RED);
                         }
                     }
                 }
