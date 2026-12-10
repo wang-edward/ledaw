@@ -154,14 +154,9 @@ impl Screen {
                 if let Some(previous) = &self.state {
                     let before = held(previous);
                     let after = held(&state);
-                    let mods = match (
-                        after.contains(&Key::LeftShift),
-                        after.contains(&Key::LeftSuper),
-                    ) {
-                        (false, false) => Mods::None,
-                        (true, false) => Mods::Shift,
-                        (false, true) => Mods::Meta,
-                        (true, true) => Mods::ShiftMeta,
+                    let mods = Mods {
+                        shift: after.contains(&Key::LeftShift),
+                        meta: after.contains(&Key::LeftSuper),
                     };
                     for &key in after.iter().filter(|key| !before.contains(key)) {
                         inputs.push(Input::Press { key, mods });

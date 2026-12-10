@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use raylib::prelude::*;
 
 use crate::engine::{Engine, MAX_PLUGINS, PLUGIN_LIST, PluginKind, PluginUi, TrackSource, create};
-use crate::input::{Input, Key, Mods};
+use crate::input::{Input, Key};
 use crate::instrument::sampler::Sampler;
 use crate::instrument::{Instrument, InstrumentUi};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
@@ -323,7 +323,11 @@ impl TimelineUi {
                         eng.toggle_record();
                     }
                 }
-                (Key::O, Mods::None) if eng.track_count() < crate::engine::MAX_TRACKS => {
+                (Key::O, mods)
+                    if !mods.shift
+                        && !mods.meta
+                        && eng.track_count() < crate::engine::MAX_TRACKS =>
+                {
                     let track = crate::engine::Track::new(TrackSource::Instrument {
                         instrument: Instrument::Sampler(Sampler::default()),
                         notes: Vec::new(),
@@ -333,7 +337,11 @@ impl TimelineUi {
                         self.tracks.push(track_ui);
                     }
                 }
-                (Key::O, Mods::Shift) if eng.track_count() < crate::engine::MAX_TRACKS => {
+                (Key::O, mods)
+                    if mods.shift
+                        && !mods.meta
+                        && eng.track_count() < crate::engine::MAX_TRACKS =>
+                {
                     let track = crate::engine::Track::new(TrackSource::Audio { clips: Vec::new() });
                     let track_ui = TrackUi::new(&track.source);
                     if eng.add_track(track) {

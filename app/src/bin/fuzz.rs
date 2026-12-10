@@ -66,11 +66,9 @@ fn main() {
 
     for _ in 0..NUM_INPUTS {
         let key = POLL_KEYS[rng.below(POLL_KEYS.len() as u64) as usize];
-        let mods = match (rng.coin(), rng.coin()) {
-            (false, false) => Mods::None,
-            (true, false) => Mods::Shift,
-            (false, true) => Mods::Meta,
-            (true, true) => Mods::ShiftMeta,
+        let mods = Mods {
+            shift: rng.coin(),
+            meta: rng.coin(),
         };
         app.handle_input(match rng.below(3) {
             0 => Input::Press { key, mods },

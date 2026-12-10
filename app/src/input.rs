@@ -147,11 +147,9 @@ pub const POLL_KEYS: [Key; 66] = {
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Mods {
-    None,
-    Shift,
-    Meta,
-    ShiftMeta,
+pub struct Mods {
+    pub shift: bool,
+    pub meta: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
