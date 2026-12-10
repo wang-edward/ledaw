@@ -371,17 +371,17 @@ impl TimelineUi {
                         eng.toggle_record();
                     }
                 }
-                (Key::O, Mods::None) if eng.track_count() < MAX_TRACKS => {
+                (Key::O, Mods::None) => {
                     eng.add_track(Track::new(TrackSource::Instrument {
                         instrument: Instrument::new(InstrumentKind::Sampler),
                         clips: Vec::new(),
                     }));
                 }
-                (Key::O, Mods::Shift) if eng.track_count() < MAX_TRACKS => {
+                (Key::O, Mods::Shift) => {
                     eng.add_track(Track::new(TrackSource::Audio { clips: Vec::new() }));
                 }
                 // TODO #138 remap for pcb
-                (Key::Minus, _) if eng.track_count() > 1 => {
+                (Key::Minus, _) => {
                     let at = eng.active_track;
                     eng.remove_track(at);
                 }

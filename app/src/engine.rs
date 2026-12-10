@@ -211,7 +211,9 @@ impl Engine {
         }
 
         if self.playing {
-            self.playhead.store(end, Ordering::Relaxed);
+            let _ =
+                self.playhead
+                    .compare_exchange(start, end, Ordering::Relaxed, Ordering::Relaxed);
         }
     }
 }

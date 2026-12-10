@@ -55,11 +55,11 @@ impl Session {
                 sample_rate,
             })),
             held_notes: [None; 128],
-            record_buffer: Vec::new(),
+            record_buffer: Vec::with_capacity(500), // preallocate 500 notes
             recording_track: None,
             record_start: 0,
             audio_record_sample_rate: sample_rate,
-            audio_record_buffer: Vec::new(),
+            audio_record_buffer: Vec::with_capacity((sample_rate * 60.0 * 3.0) as usize), // preallocate 3 minutes
             clipboard: None,
         };
         (session, engine)
@@ -100,12 +100,9 @@ impl Session {
     pub fn track_mut(&mut self, i: usize) -> &mut Track {
         &mut self.project.tracks[i]
     }
-    pub fn add_track(&mut self, track: Track) -> bool {
+    pub fn add_track(&mut self, track: Track) {
         if self.project.tracks.len() < MAX_TRACKS {
             self.project.tracks.push(track);
-            true
-        } else {
-            false
         }
     }
 
@@ -182,15 +179,12 @@ impl Session {
         }
     }
 
-    pub fn remove_track(&mut self, idx: usize) -> bool {
+    pub fn remove_track(&mut self, idx: usize) {
         if idx < self.project.tracks.len() && self.project.tracks.len() > 1 && !self.recording {
             self.project.tracks.remove(idx);
             if self.active_track >= self.project.tracks.len() {
                 self.active_track = self.project.tracks.len() - 1;
             }
-            true
-        } else {
-            false
         }
     }
 
@@ -205,7 +199,8 @@ impl Session {
             note,
         ));
         if self.recording && self.playing {
-            self.held_notes[note as usize] = Some(self.playhead() - self.record_start);
+            self.held_notes[note as usize] =
+                Some(self.playhead().saturating_sub(self.record_start));
         }
     }
 
@@ -220,7 +215,7 @@ impl Session {
         {
             self.record_buffer.push(Note {
                 start,
-                end: self.playhead() - self.record_start,
+                end: self.playhead().saturating_sub(self.record_start),
                 note,
             });
             self.held_notes[note as usize] = None;
@@ -247,7 +242,7 @@ impl Session {
             .filter_map(move |(note, start)| {
                 start.map(|start| Note {
                     start,
-                    end: self.playhead() - self.record_start,
+                    end: self.playhead().saturating_sub(self.record_start),
                     note: note as u8,
                 })
             });
@@ -301,7 +296,7 @@ impl Session {
         self.take_input();
         if self.recording {
             let track_idx = self.recording_track.take().unwrap();
-            let length = self.playhead() - self.record_start;
+            let length = self.playhead().saturating_sub(self.record_start);
             match &mut self.project.tracks[track_idx].source {
                 TrackSource::Instrument { clips, .. } => {
                     for (pitch, held) in self.held_notes.iter().enumerate() {
@@ -325,7 +320,12 @@ impl Session {
                     clips.push(AudioClip::new(
                         self.record_start,
                         AudioBuffer {
-                            samples: std::mem::take(&mut self.audio_record_buffer),
+                            samples: std::mem::replace(
+                                &mut self.audio_record_buffer,
+                                Vec::with_capacity(
+                                    (self.audio_record_sample_rate * 60.0 * 3.0) as usize,
+                                ),
+                            ),
                             sample_rate: self.audio_record_sample_rate,
                         },
                     ));
