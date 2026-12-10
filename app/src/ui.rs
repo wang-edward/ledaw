@@ -502,7 +502,6 @@ impl TimelineUi {
 
                 let row = eng.timeline.active_track as i32;
                 let y = row * ROW_HEIGHT + HEADER_HEIGHT;
-                d.draw_rectangle_lines(0, y, WIDTH, ROW_HEIGHT, Color::RED);
 
                 if self.frame.left() < b && b < self.frame.right() {
                     let pct = (b - self.frame.left()) / self.frame.width();
