@@ -52,14 +52,14 @@ pub struct PluginSlot {
     pub plugin: Plugin,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct MidiClip {
     pub start: Frame,
     pub length: Frame,
     pub notes: Vec<Note>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct AudioClip {
     pub(crate) start: Frame,
     pub(crate) audio: Arc<AudioBuffer>,

@@ -15,3 +15,6 @@ gpiocdev = { version = "0.8", optional = true }
 ctrlc = { version = "3", features = ["termination"], optional = true }
 protocol = { path = "../protocol", optional = true }
 serialport = { version = "4", default-features = false, optional = true }
+
+[dev-dependencies]
+proptest = "1"

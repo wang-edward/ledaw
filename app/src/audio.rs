@@ -8,6 +8,7 @@ pub struct Context {
     pub bpm: f32,
 }
 
+#[derive(Debug)]
 pub struct AudioBuffer {
     pub samples: Vec<Sample>,
     pub sample_rate: f32,

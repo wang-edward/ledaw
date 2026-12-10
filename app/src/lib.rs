@@ -19,12 +19,17 @@ pub mod ui;
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+
     use crate::audio::{AudioBuffer, Context};
     use crate::engine::Engine;
     use crate::instrument::juno::Juno;
     use crate::instrument::sampler::Sampler;
     use crate::instrument::{Instrument, InstrumentKind};
-    use crate::midi;
+    use crate::midi::{self, Note};
     use crate::project::{AudioClip, MidiClip, Project, Track, TrackSource};
     use crate::session::Session;
 
@@ -256,5 +261,136 @@ mod tests {
             }
         }
         assert!(peak > 0.0, "demo timeline produced silence");
+    }
+
+    #[derive(Clone, Debug)]
+    enum Clips {
+        Midi(Vec<MidiClip>),
+        Audio(Vec<AudioClip>),
+    }
+
+    fn clips() -> impl Strategy<Value = Clips> {
+        let note = (0..1200u64, 1..500u64, 0..128u8).prop_map(|(start, length, note)| Note {
+            start,
+            end: start + length,
+            note,
+        });
+        let midi =
+            (0..2000u64, 1..1000u64, vec(note, 0..6)).prop_map(|(start, length, notes)| MidiClip {
+                start,
+                length,
+                notes,
+            });
+        let audio = (
+            0..2000u64,
+            1..1000usize,
+            prop_oneof![Just(SR), Just(44_100.0)],
+        )
+            .prop_map(|(start, len, sample_rate)| {
+                AudioClip::new(
+                    start,
+                    AudioBuffer {
+                        samples: vec![0.0; len],
+                        sample_rate,
+                    },
+                )
+            });
+        prop_oneof![
+            vec(midi, 0..5).prop_map(Clips::Midi),
+            vec(audio, 0..5).prop_map(Clips::Audio),
+        ]
+    }
+
+    fn hear(session: &Session, frames: &[midi::Frame]) -> Vec<Vec<(usize, u64)>> {
+        let mut heard = Vec::new();
+        for &at in frames {
+            let mut sounding = Vec::new();
+            match &session.track(0).source {
+                TrackSource::Instrument { clips, .. } => {
+                    for clip in clips {
+                        for note in &clip.notes {
+                            let start = clip.start + note.start;
+                            let end = clip.start + note.end.min(clip.length);
+                            if start <= at && at < end {
+                                sounding.push((0, note.note as u64));
+                            }
+                        }
+                    }
+                }
+                TrackSource::Audio { clips } => {
+                    for clip in clips {
+                        if clip.start <= at && at < clip.end(SR) {
+                            let index = clip.sample_index(at, clip.audio.sample_rate / SR);
+                            sounding.push((Arc::as_ptr(&clip.audio) as usize, index as u64));
+                        }
+                    }
+                }
+            }
+            sounding.sort();
+            heard.push(sounding);
+        }
+        heard
+    }
+
+    fn clip_session(clips: Clips) -> (Session, Engine) {
+        let source = match clips {
+            Clips::Midi(clips) => TrackSource::Instrument {
+                instrument: Instrument::new(InstrumentKind::Sampler),
+                clips,
+            },
+            Clips::Audio(clips) => TrackSource::Audio { clips },
+        };
+        session(vec![Track::new(source)])
+    }
+
+    proptest! {
+        #[test]
+        fn yank_changes_nothing(
+            clips in clips(),
+            start in 0..3000u64,
+            length in 1..2000u64,
+            mut frames in vec(0..5000u64, 32),
+        ) {
+            let (mut session, _engine) = clip_session(clips);
+            frames.extend([start, start + length - 1, start + length]);
+            let before = hear(&session, &frames);
+            session.cut(start..start + length, false);
+            prop_assert_eq!(hear(&session, &frames), before);
+        }
+
+        #[test]
+        fn cut_then_paste_restores(
+            clips in clips(),
+            start in 0..3000u64,
+            length in 1..2000u64,
+            mut frames in vec(0..5000u64, 32),
+        ) {
+            let (mut session, _engine) = clip_session(clips);
+            frames.extend([start, start + length - 1, start + length]);
+            let before = hear(&session, &frames);
+            session.cut(start..start + length, true);
+            session.paste(start);
+            prop_assert_eq!(hear(&session, &frames), before);
+        }
+
+        #[test]
+        fn cut_silences_only_the_range(
+            clips in clips(),
+            start in 0..3000u64,
+            length in 1..2000u64,
+            mut frames in vec(0..5000u64, 32),
+        ) {
+            let (mut session, _engine) = clip_session(clips);
+            frames.extend([start.saturating_sub(1), start, start + length - 1, start + length]);
+            let before = hear(&session, &frames);
+            session.cut(start..start + length, true);
+            let after = hear(&session, &frames);
+            for ((at, before), after) in frames.iter().zip(before).zip(after) {
+                match (start..start + length).contains(at) {
+                    true => prop_assert!(after.is_empty()),
+                    false => prop_assert_eq!(after, before),
+                }
+            }
+        }
     }
 }
