@@ -7,11 +7,12 @@ from manifold3d import Manifold
 SIDE = 32.0
 PITCH = 24.5
 HOLE = 2.3
-WALL = 1.0
-BOSS = 4.6
-H = float(sys.argv[2]) if len(sys.argv) > 2 else 7.0
+BOSS = 4.4
+PLATE = 1.5
+CAN_HOLE = 28.0
+H = float(sys.argv[2]) if len(sys.argv) > 2 else 9.5
 
-frame = Manifold.cube([SIDE, SIDE, H], True) - Manifold.cube([SIDE - 2 * WALL, SIDE - 2 * WALL, H + 1], True)
+frame = (Manifold.cube([SIDE, SIDE, PLATE], True) - Manifold.cylinder(PLATE + 1, CAN_HOLE / 2, CAN_HOLE / 2, 192, True)).translate([0, 0, (PLATE - H) / 2])
 for sx in (-1, 1):
     for sy in (-1, 1):
         x, y = sx * PITCH / 2, sy * PITCH / 2
