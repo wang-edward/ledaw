@@ -30,6 +30,8 @@ pub struct Session {
     audio_record_sample_rate: f32,
     audio_record_buffer: Vec<Sample>,
     clipboard: Option<Clipboard>,
+    undo: Vec<Project>,
+    redo: Vec<Project>,
 }
 
 enum Clipboard {
@@ -61,6 +63,8 @@ impl Session {
             audio_record_sample_rate: sample_rate,
             audio_record_buffer: Vec::with_capacity((sample_rate * 60.0 * 3.0) as usize), // preallocate 3 minutes
             clipboard: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
         };
         (session, engine)
     }
@@ -102,12 +106,37 @@ impl Session {
     }
     pub fn add_track(&mut self, track: Track) {
         if self.project.tracks.len() < MAX_TRACKS {
+            self.checkpoint(self.project.clone());
             self.project.tracks.push(track);
+        }
+    }
+
+    fn checkpoint(&mut self, before: Project) {
+        self.undo.push(before);
+        self.redo.clear();
+    }
+
+    pub fn undo(&mut self) {
+        if !self.recording
+            && let Some(project) = self.undo.pop()
+        {
+            self.redo.push(std::mem::replace(&mut self.project, project));
+            self.set_active_track(self.active_track);
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if !self.recording
+            && let Some(project) = self.redo.pop()
+        {
+            self.undo.push(std::mem::replace(&mut self.project, project));
+            self.set_active_track(self.active_track);
         }
     }
 
     pub(crate) fn cut(&mut self, cut: Range<Frame>, delete: bool) {
         let rate = self.sample_rate();
+        let before = self.project.clone();
         match &mut self.project.tracks[self.active_track].source {
             TrackSource::Instrument { clips, .. } => {
                 let copied = cut_clips(
@@ -134,6 +163,9 @@ impl Session {
                     },
                 );
                 if !copied.is_empty() {
+                    if delete {
+                        self.checkpoint(before);
+                    }
                     self.clipboard = Some(Clipboard::Midi(copied));
                 }
             }
@@ -152,6 +184,9 @@ impl Session {
                     },
                 );
                 if !copied.is_empty() {
+                    if delete {
+                        self.checkpoint(before);
+                    }
                     self.clipboard = Some(Clipboard::Audio(copied));
                 }
             }
@@ -159,6 +194,7 @@ impl Session {
     }
 
     pub(crate) fn paste(&mut self, at: Frame) {
+        let before = self.project.clone();
         match (
             &mut self.project.tracks[self.active_track].source,
             &self.clipboard,
@@ -168,12 +204,14 @@ impl Session {
                     start: at + c.start,
                     ..c.clone()
                 }));
+                self.checkpoint(before);
             }
             (TrackSource::Audio { clips }, Some(Clipboard::Audio(copied))) => {
                 clips.extend(copied.iter().map(|c| AudioClip {
                     start: at + c.start,
                     ..c.clone()
                 }));
+                self.checkpoint(before);
             }
             _ => {}
         }
@@ -181,6 +219,7 @@ impl Session {
 
     pub fn remove_track(&mut self, idx: usize) {
         if idx < self.project.tracks.len() && self.project.tracks.len() > 1 && !self.recording {
+            self.checkpoint(self.project.clone());
             self.project.tracks.remove(idx);
             if self.active_track >= self.project.tracks.len() {
                 self.active_track = self.project.tracks.len() - 1;
@@ -296,6 +335,7 @@ impl Session {
         self.take_input();
         if self.recording {
             let track_idx = self.recording_track.take().unwrap();
+            let before = self.project.clone();
             let length = self.playhead().saturating_sub(self.record_start);
             match &mut self.project.tracks[track_idx].source {
                 TrackSource::Instrument { clips, .. } => {
@@ -314,6 +354,7 @@ impl Session {
                             length,
                             notes: std::mem::take(&mut self.record_buffer),
                         });
+                        self.checkpoint(before);
                     }
                 }
                 TrackSource::Audio { clips } if !self.audio_record_buffer.is_empty() => {
@@ -329,6 +370,7 @@ impl Session {
                             sample_rate: self.audio_record_sample_rate,
                         },
                     ));
+                    self.checkpoint(before);
                 }
                 TrackSource::Audio { .. } => {}
             }
