@@ -7,9 +7,24 @@ use raylib::prelude::*;
 
 use crate::audio::{Context, Sample};
 use crate::input::Input;
+use crate::midi::Frame;
 use crate::ui::Action;
 use juno::{Juno, JunoState, JunoUi};
 use sampler::{Sampler, SamplerState, SamplerUi};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VoiceNote {
+    Live(u8),
+    Clip { pitch: u8, end: Frame },
+}
+
+impl VoiceNote {
+    fn pitch(self) -> u8 {
+        match self {
+            Self::Live(pitch) | Self::Clip { pitch, .. } => pitch,
+        }
+    }
+}
 
 pub enum InstrumentKind {
     Juno,
@@ -68,24 +83,17 @@ impl Instrument {
 }
 
 impl InstrumentState {
-    pub fn note_on(&mut self, note: u8) {
+    pub fn note_on(&mut self, note: VoiceNote) {
         match self {
             Self::Juno(x) => x.note_on(note),
             Self::Sampler(x) => x.note_on(note),
         }
     }
 
-    pub fn note_off(&mut self, note: u8) {
+    pub fn release_notes(&mut self, release: impl Fn(VoiceNote) -> bool) {
         match self {
-            Self::Juno(x) => x.note_off(note),
-            Self::Sampler(x) => x.note_off(note),
-        }
-    }
-
-    pub fn all_notes_off(&mut self) {
-        match self {
-            Self::Juno(x) => x.all_notes_off(),
-            Self::Sampler(x) => x.all_notes_off(),
+            Self::Juno(x) => x.release_notes(release),
+            Self::Sampler(x) => x.release_notes(release),
         }
     }
 }

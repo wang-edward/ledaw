@@ -28,7 +28,7 @@ mod tests {
     use crate::input::{Input, Mods, POLL_KEYS};
     use crate::instrument::juno::Juno;
     use crate::instrument::sampler::Sampler;
-    use crate::instrument::{Instrument, InstrumentKind};
+    use crate::instrument::{Instrument, InstrumentKind, VoiceNote};
     use crate::midi;
     use crate::project::{AudioClip, MidiClip, Project, Track, TrackSource};
     use crate::session::Session;
@@ -55,8 +55,8 @@ mod tests {
         let mut state = synth.new_state();
         let mut out = vec![0.0; BLOCK];
 
-        state.note_on(69); // A4
-        state.note_on(72);
+        state.note_on(VoiceNote::Live(69)); // A4
+        state.note_on(VoiceNote::Live(72));
 
         let mut peak = 0.0f32;
         for _ in 0..50 {
@@ -68,8 +68,7 @@ mod tests {
         }
         assert!(peak > 0.0, "synth was silent");
 
-        state.note_off(69);
-        state.note_off(72);
+        state.release_notes(|_| true);
         // run long enough for the 0.6s release to finish
         for _ in 0..(SR as usize / BLOCK + 200) {
             synth.process(&mut state, &ctx, &mut out);
@@ -84,7 +83,7 @@ mod tests {
         let mut state = sampler.new_state();
         let mut out = vec![0.0; BLOCK];
 
-        state.note_on(60);
+        state.note_on(VoiceNote::Live(60));
         let mut peak = 0.0f32;
         for _ in 0..400 {
             sampler.process(&mut state, &ctx, &mut out);
@@ -390,6 +389,51 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn overlapping_clips_add_up(
+            pitch in 48..72u8,
+            second_start in 1..256u64,
+            first_end in 257..512u64,
+            second_end in 257..512u64,
+        ) {
+            use crate::instrument::sampler::SamplerUi;
+
+            let clip = |start, end| MidiClip {
+                start,
+                length: end - start,
+                notes: vec![midi::Note { start: 0, end: end - start, note: pitch }],
+            };
+            let a = clip(0, first_end);
+            let b = clip(second_start, second_end);
+            let sampler = Sampler::new(AudioBuffer {
+                samples: (0..1024).map(|i| i as f32 / 1024.0).collect(),
+                sample_rate: SR,
+            });
+            for instrument in [
+                Instrument::Sampler(sampler, SamplerUi::new()),
+                Instrument::new(InstrumentKind::Juno),
+            ] {
+                let play = |clips| {
+                    let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+                        instrument: instrument.clone(),
+                        clips,
+                    })]);
+                    session.toggle_play();
+                    let mut out = [0.0; 512];
+                    for block in out.chunks_mut(BLOCK) {
+                        engine.process_block(block);
+                    }
+                    out
+                };
+                let first = play(vec![a.clone()]);
+                let second = play(vec![b.clone()]);
+                let both = play(vec![a.clone(), b.clone()]);
+                for i in 0..both.len() {
+                    assert_eq!(both[i], first[i] + second[i], "frame {i}");
+                }
+            }
+        }
+
         #[test]
         fn cut_and_paste(clips in random_clips(), start in 0..2 * CLIP_FRAMES, length in 1..CLIP_FRAMES) {
             let (mut session, _engine) = session_with_clips(clips);
