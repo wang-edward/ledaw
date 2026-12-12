@@ -72,7 +72,7 @@ impl Icons {
 }
 
 pub struct App {
-    session: Session,
+    pub(crate) session: Session,
     icons: Icons,
 
     mode: Mode,

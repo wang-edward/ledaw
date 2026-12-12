@@ -491,4 +491,460 @@ mod tests {
             }
         }
     }
+
+    // ---------------- bughunt ----------------
+
+    fn energy(out: &[f32]) -> f32 {
+        out.iter().map(|s| s * s).sum()
+    }
+
+    fn juno_track(clips: Vec<MidiClip>) -> Track {
+        Track::new(TrackSource::Instrument {
+            instrument: Instrument::new(InstrumentKind::Juno),
+            clips,
+        })
+    }
+
+    fn blocks(engine: &mut Engine, n: usize) -> Vec<f32> {
+        let mut out = vec![0.0; n * BLOCK];
+        for block in out.chunks_mut(BLOCK) {
+            engine.process_block(block);
+        }
+        out
+    }
+
+    #[test]
+    fn bug_undo_reverts_plugin_added_after_edit() {
+        use crate::plugin::{Plugin, PluginKind};
+        use crate::project::{Id, PluginSlot};
+        let clip = MidiClip {
+            start: 0,
+            length: 1000,
+            notes: vec![],
+        };
+        let (mut session, _engine) = session(vec![juno_track(vec![clip])]);
+        session.cut(0..500, true);
+        session.track_mut(0).plugins.push(PluginSlot {
+            id: Id::unique(),
+            plugin: Plugin::new(PluginKind::Lpf),
+        });
+        session.undo();
+        assert_eq!(
+            session.track(0).plugins.len(),
+            1,
+            "undoing the cut removed the plugin"
+        );
+    }
+
+    #[test]
+    fn bug_undo_while_playing_leaves_note_stuck() {
+        let n = SR as u64;
+        let clip = MidiClip {
+            start: 0,
+            length: 2 * n,
+            notes: vec![Note {
+                start: 0,
+                end: 2 * n,
+                note: 60,
+            }],
+        };
+        let (mut session, mut engine) = session(vec![juno_track(vec![clip])]);
+        session.cut(0..midi::Frame::MAX, true);
+        session.paste(0);
+        session.publish();
+        session.toggle_play();
+        blocks(&mut engine, 50);
+        session.undo();
+        session.publish();
+        blocks(&mut engine, 1000);
+        let tail = blocks(&mut engine, 10);
+        assert_eq!(
+            energy(&tail),
+            0.0,
+            "note removed by undo never got a note-off"
+        );
+    }
+
+    #[test]
+    fn bug_sampler_note_shorter_than_a_block_is_silent() {
+        let clip = MidiClip {
+            start: 0,
+            length: 1000,
+            notes: vec![Note {
+                start: 0,
+                end: 200,
+                note: 60,
+            }],
+        };
+        let out = render(Instrument::new(InstrumentKind::Sampler), vec![clip], 0, 4);
+        assert!(
+            energy(&out) > 0.0,
+            "a 200-frame (4ms) sampler note made no sound"
+        );
+    }
+
+    #[test]
+    fn bug_juno_note_shorter_than_a_block_is_silent() {
+        let clip = MidiClip {
+            start: 0,
+            length: 1000,
+            notes: vec![Note {
+                start: 0,
+                end: 200,
+                note: 60,
+            }],
+        };
+        let out = render(Instrument::new(InstrumentKind::Juno), vec![clip], 0, 40);
+        assert!(
+            energy(&out) > 0.0,
+            "a 200-frame (4ms) juno note made no sound"
+        );
+    }
+
+    #[test]
+    fn bug_delay_time_zero_delays_one_second() {
+        use crate::audio::{Delay, DelayState};
+        let ctx = Context::new(SR, 120.0);
+        let mut delay = Delay::new();
+        delay.delay_time.set(0.0);
+        delay.feedback.set(0.0);
+        delay.mix.set(1.0);
+        let mut state = DelayState::new(48_000);
+        let out: Vec<f32> = (0..48_001)
+            .map(|i| delay.process(&mut state, &ctx, if i == 0 { 1.0 } else { 0.0 }))
+            .collect();
+        let echo = out.iter().position(|s| *s != 0.0);
+        assert_eq!(echo, Some(0), "delay_time 0 echoes at frame {echo:?}");
+    }
+
+    #[test]
+    fn bug_delay_time_zero_and_max_sound_the_same() {
+        use crate::audio::{Delay, DelayState};
+        let ctx = Context::new(SR, 120.0);
+        let run = |time: f32| {
+            let mut delay = Delay::new();
+            delay.delay_time.set(time);
+            delay.mix.set(1.0);
+            let mut state = DelayState::new(48_000);
+            (0..100_000)
+                .map(|i| delay.process(&mut state, &ctx, if i == 0 { 1.0 } else { 0.0 }))
+                .collect::<Vec<f32>>()
+        };
+        assert_ne!(
+            run(0.0),
+            run(1.0),
+            "the delay knob's two ends are the same delay"
+        );
+    }
+
+    fn wav(encoding: u16, bits: u16, extra_fmt: &[u8]) -> Vec<u8> {
+        let mut fmt = Vec::new();
+        fmt.extend(encoding.to_le_bytes());
+        fmt.extend(1u16.to_le_bytes());
+        fmt.extend(48_000u32.to_le_bytes());
+        fmt.extend((48_000u32 * bits as u32 / 8).to_le_bytes());
+        fmt.extend((bits / 8).to_le_bytes());
+        fmt.extend(bits.to_le_bytes());
+        fmt.extend(extra_fmt);
+        let data = vec![0u8; bits as usize / 8 * 4];
+        let mut out = b"RIFF".to_vec();
+        out.extend(((4 + 8 + fmt.len() + 8 + data.len()) as u32).to_le_bytes());
+        out.extend(b"WAVE");
+        out.extend(b"fmt ");
+        out.extend((fmt.len() as u32).to_le_bytes());
+        out.extend(fmt);
+        out.extend(b"data");
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(data);
+        out
+    }
+
+    #[test]
+    fn bug_load_wav_panics_on_24_bit() {
+        let path = std::env::temp_dir().join("ledaw_bughunt_24.wav");
+        std::fs::write(&path, wav(1, 24, &[])).unwrap();
+        let loaded = std::panic::catch_unwind(|| AudioBuffer::load_wav(&path).is_ok());
+        assert!(
+            loaded.is_ok(),
+            "picking a 24-bit wav in the sampler crashes the app"
+        );
+    }
+
+    #[test]
+    fn bug_load_wav_panics_on_extensible_16_bit() {
+        let mut extensible = Vec::new();
+        extensible.extend(22u16.to_le_bytes());
+        extensible.extend(16u16.to_le_bytes());
+        extensible.extend(4u32.to_le_bytes());
+        extensible.extend([
+            1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71,
+        ]);
+        let path = std::env::temp_dir().join("ledaw_bughunt_ext.wav");
+        std::fs::write(&path, wav(0xFFFE, 16, &extensible)).unwrap();
+        let loaded = std::panic::catch_unwind(|| AudioBuffer::load_wav(&path).is_ok());
+        assert_eq!(
+            loaded.ok(),
+            Some(true),
+            "plain 16-bit PCM in WAVE_FORMAT_EXTENSIBLE is rejected"
+        );
+    }
+
+    #[test]
+    fn bug_juno_steals_releasing_voice_while_idle_voices_exist() {
+        let ctx = Context::new(SR, 120.0);
+        let juno = Juno::new();
+        let run = |a: bool, b: bool| {
+            let mut state = juno.new_state();
+            let mut out = vec![0.0; BLOCK * 40];
+            if a {
+                state.note_on(60);
+            }
+            for block in out[..BLOCK * 20].chunks_mut(BLOCK) {
+                juno.process(&mut state, &ctx, block);
+            }
+            if a {
+                state.note_off(60);
+            }
+            if b {
+                state.note_on(67);
+            }
+            for block in out[BLOCK * 20..].chunks_mut(BLOCK) {
+                juno.process(&mut state, &ctx, block);
+            }
+            out
+        };
+        let both = run(true, true);
+        let a = run(true, false);
+        let b = run(false, true);
+        let tail = BLOCK * 20..BLOCK * 30;
+        let err: f32 = tail.clone().map(|i| (both[i] - (a[i] + b[i])).abs()).sum();
+        assert!(
+            err < 1e-3,
+            "note 60's release tail was cut by note 67 (error {err})"
+        );
+    }
+
+    #[test]
+    fn bug_sampler_drops_ninth_note() {
+        let ctx = Context::new(SR, 120.0);
+        let sampler = Sampler::new(AudioBuffer {
+            samples: vec![1.0; 1000],
+            sample_rate: SR,
+        });
+        let mut state = sampler.new_state();
+        for note in 60..68 {
+            state.note_on(note);
+        }
+        let mut eight = vec![0.0; BLOCK];
+        sampler.process(&mut state, &ctx, &mut eight);
+        let mut state = sampler.new_state();
+        for note in 60..69 {
+            state.note_on(note);
+        }
+        let mut nine = vec![0.0; BLOCK];
+        sampler.process(&mut state, &ctx, &mut nine);
+        assert_ne!(
+            eight, nine,
+            "the 9th simultaneous sampler note is silently dropped"
+        );
+    }
+
+    fn app_keys(app: &mut App, keys: &[crate::input::Key]) {
+        for &key in keys {
+            app.handle_input(Input::Press {
+                key,
+                mods: Mods::None,
+            });
+            app.handle_input(Input::Release {
+                key,
+                mods: Mods::None,
+            });
+        }
+    }
+
+    fn covered(session: &Session) -> Vec<(midi::Frame, midi::Frame)> {
+        let TrackSource::Instrument { clips, .. } = &session.track(0).source else {
+            unreachable!()
+        };
+        let mut spans: Vec<_> = clips
+            .iter()
+            .map(|c| (c.start, c.start + c.length))
+            .collect();
+        spans.sort();
+        spans
+    }
+
+    #[test]
+    fn bug_dl_deletes_two_cells() {
+        use crate::input::Key;
+        let step = midi::beats_to_frames(4.0, 120.0, SR);
+        let clip = MidiClip {
+            start: 0,
+            length: 4 * step,
+            notes: vec![],
+        };
+        let (session, _engine) = session(vec![juno_track(vec![clip])]);
+        let mut app = App::new(session, Icons::default());
+        app_keys(&mut app, &[Key::D, Key::L]);
+        assert_eq!(
+            covered(&app.session),
+            vec![(step, 4 * step)],
+            "vim's dl deletes one cell"
+        );
+    }
+
+    #[test]
+    fn bug_dh_deletes_two_cells() {
+        use crate::input::Key;
+        let step = midi::beats_to_frames(4.0, 120.0, SR);
+        let clip = MidiClip {
+            start: 0,
+            length: 4 * step,
+            notes: vec![],
+        };
+        let (session, _engine) = session(vec![juno_track(vec![clip])]);
+        let mut app = App::new(session, Icons::default());
+        app_keys(&mut app, &[Key::L, Key::L, Key::D, Key::H]);
+        assert_eq!(
+            covered(&app.session),
+            vec![(0, step), (2 * step, 4 * step)],
+            "vim's dh deletes only the cell before the cursor"
+        );
+    }
+
+    #[test]
+    fn bug_tap_within_one_frame_records_silent_note() {
+        let (mut session, mut engine) = session(vec![juno_track(vec![])]);
+        session.toggle_record();
+        blocks(&mut engine, 4);
+        session.note_on(60);
+        session.note_off(60);
+        blocks(&mut engine, 4);
+        session.toggle_record();
+        let TrackSource::Instrument { clips, .. } = &session.track(0).source else {
+            unreachable!()
+        };
+        let note = clips[0].notes[0];
+        assert!(
+            note.start < note.end,
+            "recorded {note:?}, which never plays back"
+        );
+    }
+
+    #[test]
+    fn audio_and_plugins_are_block_size_invariant() {
+        use crate::plugin::{Plugin, PluginKind};
+        use crate::project::{Id, PluginSlot};
+        let run = |block: usize| {
+            let samples: Vec<f32> = (0..20_000)
+                .map(|i| ((i * 7919) % 200) as f32 / 100.0 - 1.0)
+                .collect();
+            let mut track = Track::new(TrackSource::Audio {
+                clips: vec![AudioClip::new(
+                    300,
+                    AudioBuffer {
+                        samples,
+                        sample_rate: 44_100.0,
+                    },
+                )],
+            });
+            for kind in [PluginKind::Lpf, PluginKind::Delay, PluginKind::Flanger] {
+                track.plugins.push(PluginSlot {
+                    id: Id::unique(),
+                    plugin: Plugin::new(kind),
+                });
+            }
+            let (mut session, mut engine) = session(vec![track]);
+            session.toggle_play();
+            let mut out = vec![0.0; 64 * 1000];
+            for chunk in out.chunks_mut(block) {
+                engine.process_block(chunk);
+            }
+            out
+        };
+        assert_eq!(run(64), run(1000));
+    }
+
+    proptest! {
+        #[test]
+        fn bug_hunt_random_keys_then_stop_is_silent(clips in clips(), inputs in vec(input(), 0..200)) {
+            use crate::input::Key;
+            let (session, mut engine) = clip_session(clips);
+            let mut app = App::new(session, Icons::default());
+            let mut held = std::collections::HashSet::new();
+            for input in inputs {
+                match input {
+                    Input::Press { key, .. } if !held.insert(key) => continue,
+                    Input::Release { key, .. } if !held.remove(&key) => continue,
+                    _ => {}
+                }
+                app.handle_input(input);
+                engine.process_block(&mut [0.0; 64]);
+            }
+            for key in held {
+                app.handle_input(Input::Release { key, mods: Mods::None });
+            }
+            app.handle_input(Input::Press { key: Key::Escape, mods: Mods::None });
+            if app.session.playing {
+                app.session.toggle_play();
+            }
+            app.session.publish();
+            prop_assert!(app.session.active_track < app.session.track_count());
+            let mut out = vec![0.0; BLOCK];
+            for _ in 0..(3 * SR as usize / BLOCK) {
+                engine.process_block(&mut out);
+                prop_assert!(out.iter().all(|s| s.is_finite()));
+            }
+            let delays = app.session.tracks().iter().any(|t| !t.plugins.is_empty());
+            prop_assert!(delays || energy(&out) == 0.0, "still sounding 3s after stop");
+        }
+
+        #[test]
+        fn bug_hunt_undo_everything_restores_start(clips in clips(), inputs in vec(input(), 0..300), frames in vec(0..400_000u64, 32)) {
+            let (session, mut engine) = clip_session(clips);
+            let before = hear(&session, &frames);
+            let mut app = App::new(session, Icons::default());
+            let mut held = std::collections::HashSet::new();
+            for input in inputs {
+                match input {
+                    Input::Press { key, .. } if !held.insert(key) => continue,
+                    Input::Release { key, .. } if !held.remove(&key) => continue,
+                    _ => {}
+                }
+                app.handle_input(input);
+                engine.process_block(&mut [0.0; 64]);
+            }
+            if app.session.recording {
+                app.session.toggle_record();
+            }
+            for _ in 0..1000 {
+                app.session.undo();
+            }
+            prop_assert_eq!(app.session.track_count(), 1);
+            prop_assert_eq!(hear(&app.session, &frames), before);
+        }
+
+        #[test]
+        fn bug_hunt_plugins_stay_finite(
+            turns in vec((0..4usize, prop_oneof![Just(-1i16), Just(1)]), 0..80),
+            kind in 0..3usize,
+            sr in prop_oneof![Just(44_100.0f32), Just(48_000.0)],
+        ) {
+            use crate::plugin::{LIST, Plugin};
+            let ctx = Context::new(sr, 120.0);
+            let mut plugin = Plugin::new(LIST[kind]);
+            for (knob, delta) in turns {
+                plugin.handle_input(Input::Turn { knob, delta });
+            }
+            let mut state = plugin.new_state();
+            let mut buf = vec![0.0f32; BLOCK];
+            for b in 0..400 {
+                for (i, s) in buf.iter_mut().enumerate() {
+                    *s = (((b * BLOCK + i) * 7919 % 200) as f32 / 100.0) - 1.0;
+                }
+                plugin.process(&mut state, &ctx, &mut buf);
+                prop_assert!(buf.iter().all(|s| s.is_finite() && s.abs() < 100.0), "blew up at block {}", b);
+            }
+        }
+    }
 }

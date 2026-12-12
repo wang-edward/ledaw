@@ -35,10 +35,52 @@ fn main() {
 
     let project = Project {
         bpm: tempo,
-        tracks: vec![Track::new(TrackSource::Instrument {
-            instrument: Instrument::new(InstrumentKind::Sampler),
-            clips: Vec::new(),
-        })],
+        tracks: vec![
+            Track::new(TrackSource::Instrument {
+                instrument: Instrument::new(InstrumentKind::Sampler),
+                clips: vec![ledaw::project::MidiClip {
+                    start: 1000,
+                    length: 200_000,
+                    notes: vec![
+                        ledaw::midi::Note {
+                            start: 0,
+                            end: 50_000,
+                            note: 60,
+                        },
+                        ledaw::midi::Note {
+                            start: 30_000,
+                            end: 300_000,
+                            note: 64,
+                        },
+                    ],
+                }],
+            }),
+            Track::new(TrackSource::Audio {
+                clips: vec![
+                    ledaw::project::AudioClip::new(
+                        5,
+                        ledaw::audio::AudioBuffer {
+                            samples: (0..90_000).map(|i| (i as f32 * 0.01).sin()).collect(),
+                            sample_rate: 44_100.0,
+                        },
+                    ),
+                    ledaw::project::AudioClip::new(
+                        150_000,
+                        ledaw::audio::AudioBuffer {
+                            samples: vec![0.5; 3],
+                            sample_rate: 48_000.0,
+                        },
+                    ),
+                    ledaw::project::AudioClip::new(
+                        300_000,
+                        ledaw::audio::AudioBuffer {
+                            samples: vec![0.0; 1],
+                            sample_rate: 96_000.0,
+                        },
+                    ),
+                ],
+            }),
+        ],
     };
     let (session, mut engine) = Session::new(project, sr);
 
