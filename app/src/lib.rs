@@ -1335,6 +1335,65 @@ mod tests {
     }
 
     #[test]
+    fn plugin_corners_decay() {
+        use crate::plugin::{LIST, Plugin, PluginKind};
+        let mut failures = Vec::new();
+        for sr in [44_100.0f32, 48_000.0] {
+            let ctx = Context::new(sr, 120.0);
+            for kind in LIST {
+                let knobs = match kind {
+                    PluginKind::Flanger => 4,
+                    _ => 3,
+                };
+                for corner in 0..(1u32 << knobs) {
+                    let mut plugin = Plugin::new(kind);
+                    for knob in 0..knobs {
+                        let delta = if corner >> knob & 1 == 1 { 1 } else { -1 };
+                        for _ in 0..12 {
+                            plugin.handle_input(Input::Turn {
+                                knob: knob as usize,
+                                delta,
+                            });
+                        }
+                    }
+                    let known = match kind {
+                        PluginKind::Delay => corner >> 1 & 1 == 1,
+                        PluginKind::Lpf => corner >> 2 & 1 == 0,
+                        PluginKind::Flanger => false,
+                    };
+                    if known {
+                        continue;
+                    }
+                    let mut state = plugin.new_state();
+                    let mut buf = vec![0.0f32; BLOCK];
+                    let mut x = 12345u32;
+                    let mut peak = 0.0f32;
+                    for _ in 0..(sr as usize / BLOCK) {
+                        for s in buf.iter_mut() {
+                            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+                            *s = (x >> 8) as f32 / (1u32 << 24) as f32 * 1.6 - 0.8;
+                        }
+                        plugin.process(&mut state, &ctx, &mut buf);
+                        peak = buf.iter().fold(peak, |p, s| p.max(s.abs()));
+                    }
+                    let mut tail = 0.0f32;
+                    for b in 0..(10 * sr as usize / BLOCK) {
+                        buf.fill(0.0);
+                        plugin.process(&mut state, &ctx, &mut buf);
+                        if b > 9 * sr as usize / BLOCK {
+                            tail = buf.iter().fold(tail, |p, s| p.max(s.abs()));
+                        }
+                    }
+                    if !peak.is_finite() || peak > 4.0 || tail > 1e-3 {
+                        failures.push(format!("{} sr {sr} corner {corner:0w$b}: peak {peak:.2}, tail after 9s {tail:.4}", kind.name(), w = knobs));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
+    }
+
+    #[test]
     #[ignore]
     fn levels() {
         let ctx = Context::new(SR, 120.0);
