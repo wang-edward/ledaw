@@ -358,7 +358,7 @@ mod tests {
         session(vec![Track::new(source)])
     }
 
-    fn render_midi(
+    fn play_midi(
         instrument: Instrument,
         clips: Vec<MidiClip>,
         seek: midi::Frame,
@@ -419,9 +419,9 @@ mod tests {
                 }),
                 SamplerUi::new(),
             );
-            let both = render_midi(ones.clone(), vec![a.clone(), b.clone()], 0, 20);
-            let a = render_midi(ones.clone(), vec![a], 0, 20);
-            let b = render_midi(ones, vec![b], 0, 20);
+            let both = play_midi(ones.clone(), vec![a.clone(), b.clone()], 0, 20);
+            let a = play_midi(ones.clone(), vec![a], 0, 20);
+            let b = play_midi(ones, vec![b], 0, 20);
             for (i, sample) in both.iter().enumerate() {
                 prop_assert!((sample - (a[i] + b[i])).abs() < 1e-4, "frame {} (#184)", i);
             }
@@ -438,7 +438,7 @@ mod tests {
                     note: 60,
                 }],
             };
-            let out = render_midi(Instrument::new(InstrumentKind::Juno), vec![clip], start + into, 1);
+            let out = play_midi(Instrument::new(InstrumentKind::Juno), vec![clip], start + into, 1);
             prop_assert!(out.iter().any(|sample| *sample != 0.0), "silent (#185)");
         }
 
