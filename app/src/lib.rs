@@ -1394,6 +1394,33 @@ mod tests {
     }
 
     #[test]
+    fn juno_pitch_is_in_tune() {
+        for sr in [44_100.0f32, 48_000.0] {
+            let ctx = Context::new(sr, 120.0);
+            let juno = Juno::new();
+            for (note, hz) in [(69u8, 440.0f64), (57, 220.0), (81, 880.0)] {
+                let mut state = juno.new_state();
+                state.note_on(note);
+                let mut out = vec![0.0; 3 * sr as usize];
+                for block in out.chunks_mut(BLOCK) {
+                    juno.process(&mut state, &ctx, block);
+                }
+                let tail = &out[sr as usize..];
+                let ups: Vec<usize> = (1..tail.len())
+                    .filter(|&i| tail[i - 1] < 0.0 && tail[i] >= 0.0)
+                    .collect();
+                let measured =
+                    (ups.len() - 1) as f64 * sr as f64 / (ups[ups.len() - 1] - ups[0]) as f64;
+                let cents = 1200.0 * (measured / hz).log2();
+                assert!(
+                    cents.abs() < 3.0,
+                    "note {note} at {sr}: {measured:.2}Hz, {cents:.1} cents"
+                );
+            }
+        }
+    }
+
+    #[test]
     #[ignore]
     fn levels() {
         let ctx = Context::new(SR, 120.0);
@@ -1659,6 +1686,29 @@ mod tests {
             for i in 0..mixed.len() {
                 prop_assert!((mixed[i] - (out[i] + other_out[i])).abs() < 1e-6, "mix frame {}", i);
             }
+        }
+
+        #[test]
+        fn edits_only_touch_the_active_track(
+            a in clips(), b in clips(),
+            ops in vec((0..3000u64, 1..2000u64, 0..3u8), 1..10),
+            frames in vec(0..5000u64, 32),
+        ) {
+            let track = |clips: Clips| Track::new(match clips {
+                Clips::Midi(clips) => TrackSource::Instrument { instrument: Instrument::new(InstrumentKind::Sampler), clips },
+                Clips::Audio(clips) => TrackSource::Audio { clips },
+            });
+            let (mut sess, _engine) = session(vec![track(a), track(b)]);
+            let before = hear(&sess, &frames);
+            sess.set_active_track(1);
+            for (start, len, op) in ops {
+                match op {
+                    0 => sess.cut(start..start + len, true),
+                    1 => sess.cut(start..start + len, false),
+                    _ => sess.paste(start),
+                }
+            }
+            prop_assert_eq!(hear(&sess, &frames), before);
         }
 
         #[test]
