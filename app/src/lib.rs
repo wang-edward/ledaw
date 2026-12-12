@@ -1306,6 +1306,35 @@ mod tests {
     }
 
     #[test]
+    fn bug_two_keys_same_pitch_record_one_note() {
+        use crate::input::Key::*;
+        let (sess, mut engine) = session(vec![sampler_track()]);
+        let mut app = App::new(sess, Icons::default());
+        tap(&mut app, &mut engine, R, Mods::None);
+        tap(&mut app, &mut engine, I, Mods::None);
+        press(&mut app, K, Mods::None);
+        blocks(&mut engine, 10);
+        tap(&mut app, &mut engine, LeftShift, Mods::None);
+        press(&mut app, A, Mods::None);
+        blocks(&mut engine, 10);
+        release(&mut app, K);
+        blocks(&mut engine, 10);
+        release(&mut app, A);
+        blocks(&mut engine, 10);
+        tap(&mut app, &mut engine, Escape, Mods::None);
+        tap(&mut app, &mut engine, R, Mods::None);
+        let notes: Vec<_> = midi_clips(&app.session, 0)
+            .iter()
+            .flat_map(|c| c.notes.clone())
+            .collect();
+        assert_eq!(
+            notes.len(),
+            2,
+            "K (60) and shifted A (60) overlap; recorded {notes:?}"
+        );
+    }
+
+    #[test]
     #[ignore]
     fn levels() {
         let ctx = Context::new(SR, 120.0);
@@ -1527,6 +1556,49 @@ mod tests {
                 engine.process_block(&mut out);
                 prop_assert!(out.iter().all(|s| s.is_finite()));
                 prop_assert!(app.session.active_track < app.session.track_count());
+            }
+        }
+
+        #[test]
+        fn audio_clip_engine_matches_oracle(
+            len in 1..20_000usize,
+            start in 0..5_000u64,
+            seek in 0..8_000u64,
+            rate in prop_oneof![Just(SR), Just(44_100.0f32), Just(96_000.0)],
+            seed in any::<u64>(),
+        ) {
+            let mut x = seed | 1;
+            let samples: Vec<f32> = (0..len).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x % 2001) as f32 / 1000.0 - 1.0 }).collect();
+            let clip = AudioClip::new(start, AudioBuffer { samples: samples.clone(), sample_rate: rate });
+            let end = clip.end(SR);
+            let (mut a, mut ea) = session(vec![Track::new(TrackSource::Audio { clips: vec![clip.clone()] })]);
+            a.set_playhead(seek);
+            a.toggle_play();
+            let out = blocks(&mut ea, 100);
+            for (i, got) in out.iter().enumerate() {
+                let f = seek + i as u64;
+                let expected = if f >= start && f < end {
+                    let idx = ((f - start) as f64 * rate as f64 / SR as f64).floor() as usize;
+                    samples.get(idx).copied().unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                prop_assert_eq!(*got, expected, "frame {} (clip {}..{}, rate {})", f, start, end, rate);
+            }
+            let other = AudioClip::new(start / 2, AudioBuffer { samples: samples.iter().rev().copied().collect(), sample_rate: SR });
+            let (mut b, mut eb) = session(vec![Track::new(TrackSource::Audio { clips: vec![other.clone()] })]);
+            b.set_playhead(seek);
+            b.toggle_play();
+            let other_out = blocks(&mut eb, 100);
+            let (mut both, mut eboth) = session(vec![
+                Track::new(TrackSource::Audio { clips: vec![clip] }),
+                Track::new(TrackSource::Audio { clips: vec![other] }),
+            ]);
+            both.set_playhead(seek);
+            both.toggle_play();
+            let mixed = blocks(&mut eboth, 100);
+            for i in 0..mixed.len() {
+                prop_assert!((mixed[i] - (out[i] + other_out[i])).abs() < 1e-6, "mix frame {}", i);
             }
         }
 
