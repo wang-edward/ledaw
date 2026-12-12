@@ -390,6 +390,48 @@ mod tests {
 
     proptest! {
         #[test]
+        fn playing_from_mid_note_sounds(
+            start in 0..2048u64,
+            into in 1..2048u64,
+            tail in 1..BLOCK,
+        ) {
+            use crate::instrument::sampler::SamplerUi;
+
+            let sampler = Sampler::new(AudioBuffer {
+                samples: vec![1.0; BLOCK * 4],
+                sample_rate: SR,
+            });
+            let clip = MidiClip {
+                start,
+                length: 4096,
+                notes: vec![midi::Note { start: 0, end: 4096, note: 60 }],
+            };
+            let end = clip.start + clip.length;
+            let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+                instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+                clips: vec![clip],
+            })]);
+            let mut out = [0.0; BLOCK];
+            session.set_playhead(start + into);
+            engine.process_block(&mut out);
+            assert!(out.iter().all(|&s| s == 0.0));
+
+            session.toggle_play();
+            engine.process_block(&mut out);
+            assert!(out.iter().all(|&s| s == 1.0));
+
+            session.note_on(60);
+            session.set_playhead(end + 1);
+            engine.process_block(&mut out);
+            assert!(out.iter().all(|&s| s == 1.0));
+
+            session.set_playhead(end - tail as u64);
+            engine.process_block(&mut out);
+            assert!(out[..tail].iter().all(|&s| s == 2.0));
+            assert!(out[tail..].iter().all(|&s| s == 1.0));
+        }
+
+        #[test]
         fn overlapping_clips_add_up(
             pitch in 48..72u8,
             second_start in 1..256u64,

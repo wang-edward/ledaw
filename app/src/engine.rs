@@ -94,6 +94,7 @@ impl Engine {
 
     /// Fill `out` (mono) with one block. Asserts finiteness in debug builds.
     pub fn process_block(&mut self, out: &mut [Sample]) {
+        let mut chase = false;
         while let Ok(message) = self.messages.try_recv() {
             match message {
                 Message::Project(project) => {
@@ -101,7 +102,10 @@ impl Engine {
                     self.project = project;
                     self.sync();
                 }
-                Message::Play => self.playing = true,
+                Message::Play => {
+                    self.playing = true;
+                    chase = true;
+                }
                 Message::Stop => {
                     self.playing = false;
                     for state in self.tracks.values_mut() {
@@ -110,7 +114,10 @@ impl Engine {
                         }
                     }
                 }
-                Message::Seek(frame) => self.playhead.store(frame, Ordering::Relaxed),
+                Message::Seek(frame) => {
+                    self.playhead.store(frame, Ordering::Relaxed);
+                    chase = true;
+                }
                 Message::NoteOn(track, note) => {
                     if let Some(instrument) = self.instrument(track) {
                         instrument.note_on(VoiceNote::Live(note));
@@ -144,6 +151,9 @@ impl Engine {
                 (TrackSource::Instrument { instrument, clips }, Some(instrument_state)) => {
                     self.note_events.clear();
                     if self.playing {
+                        if chase {
+                            instrument_state.release_notes(|n| matches!(n, VoiceNote::Clip { .. }));
+                        }
                         for clip in clips {
                             if clip.start >= end || clip.start + clip.length < start {
                                 continue;
@@ -160,6 +170,8 @@ impl Engine {
                                 };
                                 if start <= onset && onset < end {
                                     self.note_events.push((onset, NoteEvent::On(voice)));
+                                } else if chase && onset < start && start < release {
+                                    self.note_events.push((start, NoteEvent::On(voice)));
                                 }
                                 if start <= release && release < end {
                                     self.note_events.push((release, NoteEvent::Off(voice)));
