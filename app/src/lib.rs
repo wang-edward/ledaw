@@ -1193,6 +1193,69 @@ mod tests {
         );
     }
 
+    fn press(app: &mut App, key: crate::input::Key, mods: Mods) {
+        app.handle_input(Input::Press { key, mods });
+    }
+    fn release(app: &mut App, key: crate::input::Key) {
+        app.handle_input(Input::Release {
+            key,
+            mods: Mods::None,
+        });
+    }
+    fn tap(app: &mut App, engine: &mut Engine, key: crate::input::Key, mods: Mods) {
+        press(app, key, mods);
+        release(app, key);
+        blocks(engine, 1);
+    }
+    fn midi_clips(session: &Session, track: usize) -> Vec<MidiClip> {
+        match &session.track(track).source {
+            TrackSource::Instrument { clips, .. } => clips.clone(),
+            TrackSource::Audio { .. } => vec![],
+        }
+    }
+
+    #[test]
+    fn scenario_record_undo_redo_yank_paste() {
+        use crate::input::Key::*;
+        let (sess, mut engine) = session(vec![sampler_track()]);
+        let mut app = App::new(sess, Icons::default());
+        tap(&mut app, &mut engine, R, Mods::None);
+        tap(&mut app, &mut engine, I, Mods::None);
+        press(&mut app, A, Mods::None);
+        blocks(&mut engine, 20);
+        release(&mut app, A);
+        blocks(&mut engine, 5);
+        tap(&mut app, &mut engine, Escape, Mods::None);
+        tap(&mut app, &mut engine, R, Mods::None);
+        let take = midi_clips(&app.session, 0);
+        assert_eq!(take.len(), 1, "one take recorded");
+        assert_eq!(take[0].notes.len(), 1);
+        assert_eq!(take[0].notes[0].note, 48);
+
+        tap(&mut app, &mut engine, U, Mods::None);
+        assert!(midi_clips(&app.session, 0).is_empty(), "u removes the take");
+        tap(&mut app, &mut engine, U, Mods::Shift);
+        assert_eq!(midi_clips(&app.session, 0).len(), 1, "U brings it back");
+
+        tap(&mut app, &mut engine, Backspace, Mods::None);
+        tap(&mut app, &mut engine, Y, Mods::None);
+        tap(&mut app, &mut engine, Y, Mods::None);
+        tap(&mut app, &mut engine, O, Mods::None);
+        tap(&mut app, &mut engine, J, Mods::None);
+        assert_eq!(app.session.active_track, 1);
+        tap(&mut app, &mut engine, P, Mods::None);
+        let pasted = midi_clips(&app.session, 1);
+        assert_eq!(pasted.len(), 1, "yy then p on a new track copies the take");
+        assert_eq!(pasted[0].start, 0, "pasted at the cursor (0)");
+        assert_eq!(pasted[0].notes[0].start, take[0].notes[0].start);
+
+        tap(&mut app, &mut engine, Minus, Mods::None);
+        assert_eq!(app.session.track_count(), 1);
+        tap(&mut app, &mut engine, U, Mods::None);
+        assert_eq!(app.session.track_count(), 2, "u restores the deleted track");
+        assert_eq!(midi_clips(&app.session, 1).len(), 1);
+    }
+
     #[test]
     #[ignore]
     fn levels() {
@@ -1382,6 +1445,40 @@ mod tests {
             session.toggle_play();
             let played = blocks(&mut engine, live.len() / BLOCK);
             prop_assert_eq!(played, live);
+        }
+
+        #[test]
+        fn bug_hunt_rich_project_random_keys(inputs in vec(input(), 0..600), seed_clips in midi_clip(1..6)) {
+            use crate::plugin::{Plugin, PluginKind};
+            use crate::project::{Id, PluginSlot};
+            let slot = |kind| PluginSlot { id: Id::unique(), plugin: Plugin::new(kind) };
+            let mut juno = juno_track(vec![seed_clips.clone()]);
+            juno.plugins.push(slot(PluginKind::Lpf));
+            let mut sampler = sampler_track();
+            if let TrackSource::Instrument { clips, .. } = &mut sampler.source {
+                clips.push(seed_clips);
+            }
+            sampler.plugins.push(slot(PluginKind::Flanger));
+            let mut audio = Track::new(TrackSource::Audio {
+                clips: vec![AudioClip::new(100, AudioBuffer { samples: (0..30_000).map(|i| (i as f32 * 0.03).sin()).collect(), sample_rate: 44_100.0 })],
+            });
+            audio.plugins.push(slot(PluginKind::Delay));
+            audio.plugins.push(slot(PluginKind::Lpf));
+            let (session, mut engine) = session(vec![juno, sampler, audio]);
+            let mut app = App::new(session, Icons::default());
+            let mut held = std::collections::HashSet::new();
+            let mut out = vec![0.0; 128];
+            for input in inputs {
+                match input {
+                    Input::Press { key, .. } if !held.insert(key) => continue,
+                    Input::Release { key, .. } if !held.remove(&key) => continue,
+                    _ => {}
+                }
+                app.handle_input(input);
+                engine.process_block(&mut out);
+                prop_assert!(out.iter().all(|s| s.is_finite()));
+                prop_assert!(app.session.active_track < app.session.track_count());
+            }
         }
 
         #[test]
