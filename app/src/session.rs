@@ -120,7 +120,8 @@ impl Session {
         if !self.recording
             && let Some(project) = self.undo.pop()
         {
-            self.redo.push(std::mem::replace(&mut self.project, project));
+            self.redo
+                .push(std::mem::replace(&mut self.project, project));
             self.set_active_track(self.active_track);
         }
     }
@@ -129,7 +130,8 @@ impl Session {
         if !self.recording
             && let Some(project) = self.redo.pop()
         {
-            self.undo.push(std::mem::replace(&mut self.project, project));
+            self.undo
+                .push(std::mem::replace(&mut self.project, project));
             self.set_active_track(self.active_track);
         }
     }
