@@ -995,6 +995,50 @@ mod tests {
     }
 
     #[test]
+    fn bug_audio_recording_previews_midi_notes() {
+        let (mut session, _engine) =
+            session(vec![Track::new(TrackSource::Audio { clips: vec![] })]);
+        session.toggle_record();
+        session.note_on(60);
+        assert_eq!(
+            session.recording_preview_notes().count(),
+            0,
+            "keys played while recording audio draw red MIDI notes that are then thrown away"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn perf_idle_tracks() {
+        use crate::plugin::{Plugin, PluginKind};
+        use crate::project::{Id, PluginSlot};
+        for (name, make) in [
+            ("juno", (|| juno_track(vec![])) as fn() -> Track),
+            ("sampler", sampler_track as fn() -> Track),
+            ("audio+3 plugins", || {
+                let mut t = Track::new(TrackSource::Audio { clips: vec![] });
+                for kind in [PluginKind::Lpf, PluginKind::Delay, PluginKind::Flanger] {
+                    t.plugins.push(PluginSlot {
+                        id: Id::unique(),
+                        plugin: Plugin::new(kind),
+                    });
+                }
+                t
+            }),
+        ] {
+            let (_session, mut engine) = session(vec![make()]);
+            let seconds = 10;
+            let t = std::time::Instant::now();
+            blocks(&mut engine, seconds * SR as usize / BLOCK);
+            let per_second = t.elapsed().as_secs_f64() / seconds as f64;
+            eprintln!(
+                "PERF {name}: {:.2}% of one core per idle track",
+                per_second * 100.0
+            );
+        }
+    }
+
+    #[test]
     fn audio_and_plugins_are_block_size_invariant() {
         use crate::plugin::{Plugin, PluginKind};
         use crate::project::{Id, PluginSlot};
@@ -1095,6 +1139,48 @@ mod tests {
             }
             prop_assert_eq!(app.session.track_count(), after_tracks);
             prop_assert_eq!(hear(&app.session, &frames), after);
+        }
+
+        #[test]
+        fn recorded_take_plays_back_like_it_was_played(
+            events in vec((0..6usize, 60..66u8), 0..30),
+            record_from in 0..5usize,
+        ) {
+            let ones = Instrument::Sampler(
+                Sampler::new(AudioBuffer { samples: vec![1.0; 10 * SR as usize], sample_rate: SR }),
+                SamplerUi::new(),
+            );
+            let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+                instrument: ones,
+                clips: vec![],
+            })]);
+            session.toggle_play();
+            blocks(&mut engine, record_from);
+            let start = session.playhead();
+            session.toggle_record();
+            let mut live = Vec::new();
+            let mut held = std::collections::HashSet::new();
+            for (wait, pitch) in events {
+                live.extend(blocks(&mut engine, wait));
+                match held.insert(pitch) {
+                    true => session.note_on(pitch),
+                    false => {
+                        held.remove(&pitch);
+                        session.note_off(pitch);
+                    }
+                }
+            }
+            live.extend(blocks(&mut engine, 2));
+            session.toggle_record();
+            for pitch in held {
+                session.note_off(pitch);
+            }
+            blocks(&mut engine, 2);
+            session.publish();
+            session.set_playhead(start);
+            session.toggle_play();
+            let played = blocks(&mut engine, live.len() / BLOCK);
+            prop_assert_eq!(played, live);
         }
 
         #[test]
