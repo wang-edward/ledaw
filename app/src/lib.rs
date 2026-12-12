@@ -19,14 +19,20 @@ pub mod ui;
 
 #[cfg(test)]
 mod tests {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::sample::select;
+
     use crate::audio::{AudioBuffer, Context};
     use crate::engine::Engine;
+    use crate::input::{Input, Mods, POLL_KEYS};
     use crate::instrument::juno::Juno;
     use crate::instrument::sampler::Sampler;
     use crate::instrument::{Instrument, InstrumentKind};
     use crate::midi;
     use crate::project::{AudioClip, MidiClip, Project, Track, TrackSource};
     use crate::session::Session;
+    use crate::ui::{App, Icons};
 
     const SR: f32 = 48_000.0;
     const BLOCK: usize = 256;
@@ -287,5 +293,145 @@ mod tests {
             }
         }
         assert!(peak > 0.0, "demo timeline produced silence");
+    }
+
+    const CLIP_FRAMES: u64 = 1024;
+
+    #[derive(Debug)]
+    enum Clips {
+        Midi(Vec<MidiClip>),
+        Audio(Vec<AudioClip>),
+    }
+
+    fn random_clips() -> impl Strategy<Value = Clips> {
+        let note =
+            (0..CLIP_FRAMES / 2, 1..CLIP_FRAMES / 2, 48..72u8).prop_map(|(start, length, note)| {
+                midi::Note {
+                    start,
+                    end: start + length,
+                    note,
+                }
+            });
+        let midi =
+            (0..CLIP_FRAMES, 1..CLIP_FRAMES, vec(note, 0..5)).prop_map(|(start, length, notes)| {
+                MidiClip {
+                    start,
+                    length,
+                    notes,
+                }
+            });
+        let audio = (
+            0..CLIP_FRAMES,
+            1..CLIP_FRAMES as usize,
+            select(&[SR, 44_100.0]),
+        )
+            .prop_map(|(start, length, sample_rate)| {
+                AudioClip::new(
+                    start,
+                    AudioBuffer {
+                        samples: vec![0.0; length],
+                        sample_rate,
+                    },
+                )
+            });
+        prop_oneof![
+            vec(midi, 1..5).prop_map(Clips::Midi),
+            vec(audio, 1..5).prop_map(Clips::Audio),
+        ]
+    }
+
+    fn session_with_clips(clips: Clips) -> (Session, Engine) {
+        let source = match clips {
+            Clips::Midi(clips) => TrackSource::Instrument {
+                instrument: Instrument::new(InstrumentKind::Sampler),
+                clips,
+            },
+            Clips::Audio(clips) => TrackSource::Audio { clips },
+        };
+        session(vec![Track::new(source)])
+    }
+
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+    enum Content {
+        Note(u8),
+        Audio {
+            buffer: *const AudioBuffer,
+            frame: midi::Frame,
+        },
+    }
+
+    fn contents_at(source: &TrackSource, frame: midi::Frame) -> Vec<Content> {
+        let mut contents = Vec::new();
+        match source {
+            TrackSource::Instrument { clips, .. } => {
+                for clip in clips {
+                    for note in &clip.notes {
+                        let start = clip.start + note.start;
+                        let end = clip.start + note.end.min(clip.length);
+                        if (start..end).contains(&frame) {
+                            contents.push(Content::Note(note.note));
+                        }
+                    }
+                }
+            }
+            TrackSource::Audio { clips } => {
+                for clip in clips {
+                    if (clip.start..clip.end(SR)).contains(&frame) {
+                        contents.push(Content::Audio {
+                            buffer: std::sync::Arc::as_ptr(&clip.audio),
+                            frame: clip.source_frame(frame),
+                        });
+                    }
+                }
+            }
+        }
+        contents.sort();
+        contents
+    }
+
+    proptest! {
+        #[test]
+        fn cut_and_paste(clips in random_clips(), start in 0..2 * CLIP_FRAMES, length in 1..CLIP_FRAMES) {
+            let (mut session, _engine) = session_with_clips(clips);
+            let range = start..start + length;
+            let before = session.track(0).source.clone();
+            let (mut yank, _yank_engine) = Session::new(session.project.clone(), SR);
+            yank.cut(range.clone(), false);
+
+            session.cut(range.clone(), true);
+            let cut = session.track(0).source.clone();
+            session.paste(start);
+            let pasted = &session.track(0).source;
+
+            for frame in 0..3 * CLIP_FRAMES {
+                let original = contents_at(&before, frame);
+                if range.contains(&frame) {
+                    assert!(contents_at(&cut, frame).is_empty(), "cut at {frame}");
+                } else {
+                    assert_eq!(contents_at(&cut, frame), original, "cut at {frame}");
+                }
+                assert_eq!(contents_at(pasted, frame), original, "paste at {frame}");
+                assert_eq!(contents_at(&yank.track(0).source, frame), original, "yank at {frame}");
+            }
+        }
+
+        #[test]
+        fn random_keys_dont_crash(clips in random_clips(), inputs in {
+            let key = select(&POLL_KEYS);
+            let mods = select(&[Mods::None, Mods::Shift, Mods::Meta, Mods::ShiftMeta]);
+            let input = prop_oneof![
+                3 => (key.clone(), mods.clone()).prop_map(|(key, mods)| Input::Press { key, mods }),
+                1 => (key, mods).prop_map(|(key, mods)| Input::Release { key, mods }),
+                1 => (0..4usize, select(&[-1, 1])).prop_map(|(knob, delta)| Input::Turn { knob, delta }),
+            ];
+            vec(input, 1..=200)
+        }) {
+            let (session, mut engine) = session_with_clips(clips);
+            let mut app = App::new(session, Icons::default());
+            for input in inputs {
+                app.handle_input(input);
+                engine.process_block(&mut [0.0; 64]);
+            }
+        }
     }
 }
