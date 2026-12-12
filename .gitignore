@@ -99,3 +99,4 @@ env/
 .mypy_cache/
 flamegraph.svg
 cargo-flamegraph.trace
+mutants.out*/
