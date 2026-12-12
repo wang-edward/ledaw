@@ -1039,6 +1039,39 @@ mod tests {
     }
 
     #[test]
+    fn bug_sampler_pitch_drifts_late_in_long_samples() {
+        let ctx = Context::new(SR, 120.0);
+        let len = 4_000_000;
+        let sampler = Sampler::new(AudioBuffer {
+            samples: (0..len).map(|i| i as f32).collect(),
+            sample_rate: SR,
+        });
+        let mut state = sampler.new_state();
+        state.note_on(61);
+        let increment = (1.0f64 / 12.0).exp2();
+        let mut out = vec![0.0; BLOCK];
+        let mut worst_cents = 0.0f64;
+        let mut frame = 0usize;
+        let mut last = (0usize, 0.0f64);
+        for _ in 0..(3_000_000 / BLOCK) {
+            sampler.process(&mut state, &ctx, &mut out);
+            frame += BLOCK;
+            let position = out[BLOCK - 1] as f64;
+            if frame % (SR as usize) < BLOCK && frame > SR as usize {
+                let rate = (position - last.1) / (frame - last.0) as f64;
+                worst_cents = worst_cents.max((1200.0 * (rate / increment).log2()).abs());
+                last = (frame, position);
+            } else if last.0 == 0 {
+                last = (frame, position);
+            }
+        }
+        assert!(
+            worst_cents < 5.0,
+            "a sampler note drifts {worst_cents:.1} cents out of tune within a minute"
+        );
+    }
+
+    #[test]
     fn audio_and_plugins_are_block_size_invariant() {
         use crate::plugin::{Plugin, PluginKind};
         use crate::project::{Id, PluginSlot};
