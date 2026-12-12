@@ -271,7 +271,7 @@ mod tests {
         Audio(Vec<AudioClip>),
     }
 
-    fn midi_clip() -> impl Strategy<Value = MidiClip> {
+    fn random_midi_clip() -> impl Strategy<Value = MidiClip> {
         let note = (0..1200u64, 1..500u64, 60..62u8).prop_map(|(start, length, note)| Note {
             start,
             end: start + length,
@@ -284,7 +284,7 @@ mod tests {
         })
     }
 
-    fn clips() -> impl Strategy<Value = Clips> {
+    fn random_clips() -> impl Strategy<Value = Clips> {
         let audio = (
             0..2000u64,
             1..1000usize,
@@ -300,12 +300,21 @@ mod tests {
                 )
             });
         prop_oneof![
-            vec(midi_clip(), 0..5).prop_map(Clips::Midi),
+            vec(random_midi_clip(), 0..5).prop_map(Clips::Midi),
             vec(audio, 0..5).prop_map(Clips::Audio),
         ]
     }
 
-    fn hear(session: &Session) -> Vec<Vec<(usize, u64)>> {
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+    enum Playing {
+        Note(u8),
+        Sample {
+            buffer: *const AudioBuffer,
+            index: usize,
+        },
+    }
+
+    fn playing_at_each_frame(session: &Session) -> Vec<Vec<Playing>> {
         (0..5000)
             .map(|at| {
                 let mut sounding = Vec::new();
@@ -316,7 +325,7 @@ mod tests {
                                 let start = clip.start + note.start;
                                 let end = clip.start + note.end.min(clip.length);
                                 if start <= at && at < end {
-                                    sounding.push((0, note.note as u64));
+                                    sounding.push(Playing::Note(note.note));
                                 }
                             }
                         }
@@ -324,8 +333,10 @@ mod tests {
                     TrackSource::Audio { clips } => {
                         for clip in clips {
                             if clip.start <= at && at < clip.end(SR) {
-                                let index = clip.sample_index(at, clip.audio.sample_rate / SR);
-                                sounding.push((Arc::as_ptr(&clip.audio) as usize, index as u64));
+                                sounding.push(Playing::Sample {
+                                    buffer: Arc::as_ptr(&clip.audio),
+                                    index: clip.sample_index(at, clip.audio.sample_rate / SR),
+                                });
                             }
                         }
                     }
@@ -336,7 +347,7 @@ mod tests {
             .collect()
     }
 
-    fn clip_session(clips: Clips) -> (Session, Engine) {
+    fn session_with_clips(clips: Clips) -> (Session, Engine) {
         let source = match clips {
             Clips::Midi(clips) => TrackSource::Instrument {
                 instrument: Instrument::new(InstrumentKind::Sampler),
@@ -347,7 +358,7 @@ mod tests {
         session(vec![Track::new(source)])
     }
 
-    fn render(
+    fn render_midi(
         instrument: Instrument,
         clips: Vec<MidiClip>,
         seek: midi::Frame,
@@ -369,7 +380,7 @@ mod tests {
     proptest! {
         #[test]
         fn random_keys_dont_crash(
-            clips in clips(),
+            clips in random_clips(),
             inputs in vec(
                 (
                     0..5u8,
@@ -381,7 +392,7 @@ mod tests {
                 0..200,
             ),
         ) {
-            let (session, mut engine) = clip_session(clips);
+            let (session, mut engine) = session_with_clips(clips);
             let mut app = App::new(session, Icons::default());
             for (kind, key, mods, knob, up) in inputs {
                 app.handle_input(match kind {
@@ -400,7 +411,7 @@ mod tests {
         }
 
         #[test]
-        fn overlapping_clips_add_up(a in midi_clip(), b in midi_clip()) {
+        fn overlapping_clips_add_up(a in random_midi_clip(), b in random_midi_clip()) {
             let ones = Instrument::Sampler(
                 Sampler::new(AudioBuffer {
                     samples: vec![1.0; SR as usize],
@@ -408,9 +419,9 @@ mod tests {
                 }),
                 SamplerUi::new(),
             );
-            let both = render(ones.clone(), vec![a.clone(), b.clone()], 0, 20);
-            let a = render(ones.clone(), vec![a], 0, 20);
-            let b = render(ones, vec![b], 0, 20);
+            let both = render_midi(ones.clone(), vec![a.clone(), b.clone()], 0, 20);
+            let a = render_midi(ones.clone(), vec![a], 0, 20);
+            let b = render_midi(ones, vec![b], 0, 20);
             for (i, sample) in both.iter().enumerate() {
                 prop_assert!((sample - (a[i] + b[i])).abs() < 1e-4, "frame {} (#184)", i);
             }
@@ -427,26 +438,26 @@ mod tests {
                     note: 60,
                 }],
             };
-            let out = render(Instrument::new(InstrumentKind::Juno), vec![clip], start + into, 1);
+            let out = render_midi(Instrument::new(InstrumentKind::Juno), vec![clip], start + into, 1);
             prop_assert!(out.iter().any(|sample| *sample != 0.0), "silent (#185)");
         }
 
         #[test]
-        fn cut_and_paste(clips in clips(), start in 0..3000u64, length in 1..2000u64) {
-            let (mut session, _engine) = clip_session(clips);
+        fn cut_and_paste(clips in random_clips(), start in 0..3000u64, length in 1..2000u64) {
+            let (mut session, _engine) = session_with_clips(clips);
             let range = start..start + length;
-            let before = hear(&session);
+            let before = playing_at_each_frame(&session);
             session.cut(range.clone(), false);
-            prop_assert_eq!(&hear(&session), &before);
+            prop_assert_eq!(&playing_at_each_frame(&session), &before);
             session.cut(range.clone(), true);
-            for (at, (after, before)) in hear(&session).iter().zip(&before).enumerate() {
+            for (at, (after, before)) in playing_at_each_frame(&session).iter().zip(&before).enumerate() {
                 match range.contains(&(at as u64)) {
                     true => prop_assert!(after.is_empty()),
                     false => prop_assert_eq!(after, before),
                 }
             }
             session.paste(start);
-            prop_assert_eq!(hear(&session), before);
+            prop_assert_eq!(playing_at_each_frame(&session), before);
         }
     }
 }
