@@ -1257,6 +1257,55 @@ mod tests {
     }
 
     #[test]
+    fn engine_thread_with_random_keys() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (sess, mut engine) = session(vec![juno_track(vec![MidiClip {
+            start: 0,
+            length: SR as u64 * 4,
+            notes: vec![Note {
+                start: 0,
+                end: SR as u64 * 2,
+                note: 60,
+            }],
+        }])]);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let audio = std::thread::spawn(move || {
+            let mut out = vec![0.0; 128];
+            let mut n = 0u64;
+            while !stop2.load(Ordering::Relaxed) {
+                engine.process_block(&mut out);
+                assert!(out.iter().all(|s| s.is_finite()));
+                n += 1;
+            }
+            n
+        });
+        let mut app = App::new(sess, Icons::default());
+        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+        let mut held = std::collections::HashSet::new();
+        for _ in 0..200_000 {
+            rng ^= rng << 13;
+            rng ^= rng >> 7;
+            rng ^= rng << 17;
+            let key = POLL_KEYS[(rng % POLL_KEYS.len() as u64) as usize];
+            let mods = [Mods::None, Mods::Shift][(rng >> 20) as usize % 2];
+            let input = match (rng >> 32) % 3 {
+                0 if held.insert(key) => Input::Press { key, mods },
+                1 if held.remove(&key) => Input::Release { key, mods },
+                _ => Input::Turn {
+                    knob: (rng >> 40) as usize % 4,
+                    delta: 1,
+                },
+            };
+            app.handle_input(input);
+            assert!(app.session.active_track < app.session.track_count());
+        }
+        stop.store(true, Ordering::Relaxed);
+        let blocks = audio.join().expect("audio thread panicked");
+        assert!(blocks > 0);
+    }
+
+    #[test]
     #[ignore]
     fn levels() {
         let ctx = Context::new(SR, 120.0);
