@@ -35,6 +35,7 @@ pub struct Engine {
     tracks: HashMap<Id, TrackState>,
     plugins: HashMap<Id, PluginState>,
     playing: bool,
+    chase: bool,
     playhead: Arc<AtomicU64>,
     messages: Receiver<Message>,
     note_events: Vec<(Frame, NoteEvent)>,
@@ -53,6 +54,7 @@ impl Engine {
             tracks: HashMap::new(),
             plugins: HashMap::new(),
             playing: false,
+            chase: false,
             playhead,
             messages,
             note_events: Vec::new(),
@@ -101,7 +103,10 @@ impl Engine {
                     self.project = project;
                     self.sync();
                 }
-                Message::Play => self.playing = true,
+                Message::Play => {
+                    self.playing = true;
+                    self.chase = true;
+                }
                 Message::Stop => {
                     self.playing = false;
                     for state in self.tracks.values_mut() {
@@ -110,7 +115,10 @@ impl Engine {
                         }
                     }
                 }
-                Message::Seek(frame) => self.playhead.store(frame, Ordering::Relaxed),
+                Message::Seek(frame) => {
+                    self.playhead.store(frame, Ordering::Relaxed);
+                    self.chase = true;
+                }
                 Message::NoteOn(track, note) => {
                     if let Some(instrument) = self.instrument(track) {
                         instrument.note_on(note);
@@ -154,8 +162,11 @@ impl Engine {
                                 }
                                 let onset = clip.start + note.start;
                                 let release = clip.start + note.end.min(clip.length);
-                                if start <= onset && onset < end {
-                                    self.note_events.push((onset, NoteEvent::On(note.note)));
+                                if (start <= onset || (self.chase && start < release))
+                                    && onset < end
+                                {
+                                    self.note_events
+                                        .push((onset.max(start), NoteEvent::On(note.note)));
                                 }
                                 if start <= release && release < end {
                                     self.note_events.push((release, NoteEvent::Off(note.note)));
@@ -214,6 +225,7 @@ impl Engine {
         }
 
         if self.playing {
+            self.chase = false;
             let _ =
                 self.playhead
                     .compare_exchange(start, end, Ordering::Relaxed, Ordering::Relaxed);
