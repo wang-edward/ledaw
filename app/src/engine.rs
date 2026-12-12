@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
 use crate::audio::{Context, Sample};
-use crate::instrument::InstrumentState;
+use crate::instrument::{InstrumentState, VoiceNote};
 use crate::midi::Frame;
 use crate::plugin::PluginState;
 use crate::project::{Id, Project, TrackSource};
@@ -20,8 +20,8 @@ pub enum Message {
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum NoteEvent {
-    Off(u8),
-    On(u8),
+    Off(VoiceNote),
+    On(VoiceNote),
 }
 
 struct TrackState {
@@ -106,19 +106,19 @@ impl Engine {
                     self.playing = false;
                     for state in self.tracks.values_mut() {
                         if let Some(instrument) = &mut state.instrument {
-                            instrument.all_notes_off();
+                            instrument.release_notes(|_| true);
                         }
                     }
                 }
                 Message::Seek(frame) => self.playhead.store(frame, Ordering::Relaxed),
                 Message::NoteOn(track, note) => {
                     if let Some(instrument) = self.instrument(track) {
-                        instrument.note_on(note);
+                        instrument.note_on(VoiceNote::Live(note));
                     }
                 }
                 Message::NoteOff(track, note) => {
                     if let Some(instrument) = self.instrument(track) {
-                        instrument.note_off(note);
+                        instrument.release_notes(|n| n == VoiceNote::Live(note));
                     }
                 }
             }
@@ -154,11 +154,15 @@ impl Engine {
                                 }
                                 let onset = clip.start + note.start;
                                 let release = clip.start + note.end.min(clip.length);
+                                let voice = VoiceNote::Clip {
+                                    pitch: note.note,
+                                    end: release,
+                                };
                                 if start <= onset && onset < end {
-                                    self.note_events.push((onset, NoteEvent::On(note.note)));
+                                    self.note_events.push((onset, NoteEvent::On(voice)));
                                 }
                                 if start <= release && release < end {
-                                    self.note_events.push((release, NoteEvent::Off(note.note)));
+                                    self.note_events.push((release, NoteEvent::Off(voice)));
                                 }
                             }
                         }
@@ -169,7 +173,7 @@ impl Engine {
                         let at = (frame - start) as usize;
                         instrument.process(instrument_state, &self.ctx, &mut buffer[from..at]);
                         match event {
-                            NoteEvent::Off(note) => instrument_state.note_off(note),
+                            NoteEvent::Off(note) => instrument_state.release_notes(|n| n == note),
                             NoteEvent::On(note) => instrument_state.note_on(note),
                         }
                         from = at;

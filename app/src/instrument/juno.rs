@@ -4,23 +4,17 @@ use raylib::prelude::*;
 
 use crate::audio::{Adsr, AdsrStage, Context, Lpf, LpfState, Osc, OscKind, Sample};
 use crate::input::{Input, Key};
+use crate::instrument::VoiceNote;
 use crate::ui::Action;
 
 const SYNTH_TUNING: f32 = 440.0;
 const NUM_VOICES: usize = 16;
 
-// TODO use note = Option<u8> instead
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum NoteState {
-    Off,
-    On(u8),
-}
-
 struct Voice {
     osc: Osc,
     lpf: LpfState,
     adsr: Adsr,
-    note_state: NoteState,
+    note: Option<VoiceNote>,
 }
 
 #[derive(Clone)]
@@ -42,7 +36,7 @@ impl Voice {
             osc: Osc::new(freq, OscKind::Saw),
             lpf: LpfState::default(),
             adsr: Adsr::new(),
-            note_state: NoteState::Off,
+            note: None,
         }
     }
 
@@ -52,20 +46,11 @@ impl Voice {
         self.adsr.process(ctx, sample)
     }
 
-    fn set_note_on(&mut self, note: u8) {
-        self.note_state = NoteState::On(note);
+    fn set_note_on(&mut self, note: VoiceNote) {
+        self.note = Some(note);
         self.osc.reset_phase();
-        self.osc.freq = note_to_freq(note);
+        self.osc.freq = note_to_freq(note.pitch());
         self.adsr.note_on();
-    }
-
-    fn set_note_off(&mut self, note: u8) {
-        if let NoteState::On(on) = self.note_state
-            && on == note
-        {
-            self.note_state = NoteState::Off;
-            self.adsr.note_off();
-        }
     }
 }
 
@@ -95,14 +80,8 @@ impl Juno {
 }
 
 impl JunoState {
-    fn find_free_voice(&mut self) -> Option<&mut Voice> {
-        self.voices
-            .iter_mut()
-            .find(|v| v.note_state == NoteState::Off)
-    }
-
-    pub fn note_on(&mut self, note: u8) {
-        if let Some(v) = self.find_free_voice() {
+    pub fn note_on(&mut self, note: VoiceNote) {
+        if let Some(v) = self.voices.iter_mut().find(|v| v.note.is_none()) {
             v.set_note_on(note);
         } else {
             let idx = self.next_idx;
@@ -111,16 +90,11 @@ impl JunoState {
         }
     }
 
-    pub fn note_off(&mut self, note: u8) {
+    pub fn release_notes(&mut self, release: impl Fn(VoiceNote) -> bool) {
         for v in &mut self.voices {
-            v.set_note_off(note);
-        }
-    }
-
-    pub fn all_notes_off(&mut self) {
-        for v in &mut self.voices {
-            if let NoteState::On(note) = v.note_state {
-                v.set_note_off(note);
+            if v.note.is_some_and(&release) {
+                v.note = None;
+                v.adsr.note_off();
             }
         }
     }
