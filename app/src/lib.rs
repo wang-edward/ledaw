@@ -832,6 +832,169 @@ mod tests {
     }
 
     #[test]
+    fn bug_e_lands_after_the_clip() {
+        use crate::input::Key;
+        let step = midi::beats_to_frames(4.0, 120.0, SR);
+        let clip = MidiClip {
+            start: 0,
+            length: 2 * step,
+            notes: vec![],
+        };
+        let (session, _engine) = session(vec![juno_track(vec![clip])]);
+        let mut app = App::new(session, Icons::default());
+        app_keys(&mut app, &[Key::E]);
+        assert_eq!(
+            app.timeline.cursor, step,
+            "vim's e lands on the last cell of the word"
+        );
+    }
+
+    #[test]
+    fn bug_zoom_in_loses_the_cursor() {
+        use crate::input::Key;
+        let (session, _engine) = session(vec![juno_track(vec![])]);
+        let mut app = App::new(session, Icons::default());
+        app_keys(&mut app, &[Key::L, Key::L, Key::RightBracket]);
+        let beat = midi::frames_to_beats(app.timeline.cursor, 120.0, SR);
+        let frame = app.timeline.frame;
+        assert!(
+            frame.left() <= beat && beat < frame.right(),
+            "cursor at beat {beat} is outside the view {}..{}",
+            frame.left(),
+            frame.right()
+        );
+    }
+
+    #[test]
+    fn bug_delay_feedback_at_max_grows_without_bound() {
+        use crate::plugin::{Plugin, PluginKind};
+        let ctx = Context::new(SR, 120.0);
+        let mut plugin = Plugin::new(PluginKind::Delay);
+        for _ in 0..10 {
+            plugin.handle_input(Input::Turn { knob: 1, delta: 1 });
+        }
+        let mut state = plugin.new_state();
+        let mut peak = 0.0f32;
+        let mut buf = vec![0.0; BLOCK];
+        for b in 0..(30 * SR as usize / BLOCK) {
+            for (i, s) in buf.iter_mut().enumerate() {
+                *s = if (b * BLOCK + i) % 12_000 < 6_000 {
+                    0.5
+                } else {
+                    -0.5
+                };
+            }
+            plugin.process(&mut state, &ctx, &mut buf);
+            peak = buf.iter().fold(peak, |p, s| p.max(s.abs()));
+        }
+        assert!(
+            peak < 2.0,
+            "30s of a 0.5 square through delay at max feedback peaks at {peak}"
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn sampler_engine_matches_oracle(
+            clips in vec((0..3000u64, 1..3000u64, vec((0..3000u64, 1..2000u64), 0..3)), 1..4),
+            block in prop_oneof![Just(64usize), Just(256), Just(1000)],
+            seek_blocks in 0..8u64,
+        ) {
+            let mut pitch = 50u8;
+            let clips: Vec<MidiClip> = clips
+                .into_iter()
+                .map(|(start, length, notes)| MidiClip {
+                    start,
+                    length,
+                    notes: notes
+                        .into_iter()
+                        .map(|(start, len)| {
+                            pitch += 1;
+                            Note { start, end: start + len, note: pitch }
+                        })
+                        .collect(),
+                })
+                .collect();
+            let ones = Instrument::Sampler(
+                Sampler::new(AudioBuffer { samples: vec![1.0; 10 * SR as usize], sample_rate: SR }),
+                SamplerUi::new(),
+            );
+            let seek = seek_blocks * block as u64;
+            let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+                instrument: ones,
+                clips: clips.clone(),
+            })]);
+            session.set_playhead(seek);
+            session.toggle_play();
+            let mut out = vec![0.0; block * 12];
+            for chunk in out.chunks_mut(block) {
+                engine.process_block(chunk);
+            }
+            for (b, chunk) in out.chunks(block).enumerate() {
+                let (s, e) = (seek + (b * block) as u64, seek + ((b + 1) * block) as u64);
+                let mut expected = 0.0;
+                for clip in &clips {
+                    for note in &clip.notes {
+                        let onset = clip.start + note.start;
+                        let release = clip.start + note.end.min(clip.length);
+                        if onset >= release {
+                            continue;
+                        }
+                        let on_at = if onset < seek { seek } else { onset };
+                        let on_block = (on_at - seek) / block as u64;
+                        let off_block = if release <= seek { 0 } else { (release - seek) / block as u64 };
+                        let b = b as u64;
+                        if onset < seek && release <= seek {
+                            continue;
+                        }
+                        if on_block <= b && b < off_block {
+                            expected += 1.0;
+                        }
+                    }
+                }
+                let _ = (s, e);
+                for (i, sample) in chunk.iter().enumerate() {
+                    prop_assert!((sample - expected).abs() < 1e-4, "block {} frame {}: got {}, oracle {}", b, i, sample, expected);
+                }
+            }
+        }
+    }
+
+    // Copy of the quadrature logic in firmware/src/main.rs.
+    fn firmware_encoder(readings: &[usize]) -> Vec<i16> {
+        const STEP: [i32; 16] = [0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0];
+        let (mut ab, mut steps) = (0usize, 0i32);
+        let mut reports = Vec::new();
+        for &now in readings {
+            steps += STEP[ab << 2 | now];
+            ab = now;
+            reports.push(steps.div_euclid(4) as i16);
+        }
+        reports
+    }
+
+    #[test]
+    fn bug_encoder_bounce_at_rest_sends_turns() {
+        for rest in [0b00, 0b11] {
+            let mut readings = vec![rest; 10];
+            let neighbour = rest ^ 0b01;
+            readings.extend([neighbour, rest, neighbour, rest]);
+            readings.extend(vec![rest; 10]);
+            let reports = firmware_encoder(&readings);
+            let mut turns = Vec::new();
+            for pair in reports.windows(2) {
+                if pair[1] != pair[0] {
+                    turns.push(pair[1].wrapping_sub(pair[0]));
+                }
+            }
+            assert!(
+                turns.is_empty(),
+                "contact bounce at rest state {rest:02b} sends turns {turns:?}"
+            );
+        }
+    }
+
+    #[test]
     fn audio_and_plugins_are_block_size_invariant() {
         use crate::plugin::{Plugin, PluginKind};
         use crate::project::{Id, PluginSlot};
@@ -918,10 +1081,20 @@ mod tests {
                 app.session.toggle_record();
             }
             for _ in 0..1000 {
+                app.session.redo();
+            }
+            let after = hear(&app.session, &frames);
+            let after_tracks = app.session.track_count();
+            for _ in 0..1000 {
                 app.session.undo();
             }
             prop_assert_eq!(app.session.track_count(), 1);
             prop_assert_eq!(hear(&app.session, &frames), before);
+            for _ in 0..1000 {
+                app.session.redo();
+            }
+            prop_assert_eq!(app.session.track_count(), after_tracks);
+            prop_assert_eq!(hear(&app.session, &frames), after);
         }
 
         #[test]

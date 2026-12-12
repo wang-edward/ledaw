@@ -114,4 +114,46 @@ mod tests {
             assert_eq!(decode_stream(&bad[..wire.len()]), None, "byte {i}");
         }
     }
+
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+    }
+
+    #[test]
+    fn fuzz_random_streams_and_roundtrips() {
+        let mut rng = Rng(0x1234_5678_9abc_def1);
+        let mut decoder = Decoder::default();
+        let mut phantom = 0;
+        for _ in 0..50_000_000 {
+            let byte = match rng.next() % 20 {
+                0 => 0,
+                _ => rng.next() as u8,
+            };
+            if decoder.push(byte).is_some() {
+                phantom += 1;
+            }
+        }
+        assert_eq!(phantom, 0, "random noise decoded as messages");
+        for _ in 0..200_000 {
+            let r = rng.next();
+            let msg = Message::State(State {
+                matrix: [r as u16, (r >> 16) as u16, (r >> 32) as u16],
+                encoders: [(r >> 48) as i16, (rng.next()) as i16, (rng.next()) as i16, i16::MIN],
+            });
+            let mut out = [0; MAX_WIRE];
+            let wire = encode(&msg, &mut out);
+            let mut decoder = Decoder::default();
+            let mut got = None;
+            for &b in wire {
+                got = decoder.push(b).or(got);
+            }
+            assert_eq!(got, Some(msg));
+        }
+    }
 }

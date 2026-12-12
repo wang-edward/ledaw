@@ -28,15 +28,15 @@ enum Operator {
 }
 
 #[derive(Clone, Copy)]
-struct BeatFrame {
+pub(crate) struct BeatFrame {
     center: f32,
     radius: f32,
 }
 impl BeatFrame {
-    fn left(&self) -> f32 {
+    pub(crate) fn left(&self) -> f32 {
         self.center - self.radius
     }
-    fn right(&self) -> f32 {
+    pub(crate) fn right(&self) -> f32 {
         self.center + self.radius
     }
     fn width(&self) -> f32 {
@@ -78,7 +78,7 @@ pub struct App {
     mode: Mode,
     octave: i8,
     active_notes: HashMap<Key, u8>,
-    timeline: TimelineUi,
+    pub(crate) timeline: TimelineUi,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -88,11 +88,11 @@ enum TimelineScreen {
     Track,
 }
 
-struct TimelineUi {
+pub(crate) struct TimelineUi {
     screen: TimelineScreen,
-    frame: BeatFrame,
+    pub(crate) frame: BeatFrame,
     bar_width: f32,
-    cursor: midi::Frame,
+    pub(crate) cursor: midi::Frame,
     pending: Option<Operator>,
     step_size: f32,
 }
