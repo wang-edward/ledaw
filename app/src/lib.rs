@@ -295,6 +295,41 @@ mod tests {
         assert!(peak > 0.0, "demo timeline produced silence");
     }
 
+    #[test]
+    fn seeking_chases_and_releases_notes() {
+        let second = SR as u64;
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+            instrument: Instrument::new(InstrumentKind::Juno),
+            clips: vec![MidiClip {
+                start: 0,
+                length: 2 * second,
+                notes: vec![midi::Note {
+                    start: 0,
+                    end: 2 * second,
+                    note: 60,
+                }],
+            }],
+        })]);
+        let mut out = vec![0.0; BLOCK];
+
+        session.set_playhead(second);
+        session.toggle_play();
+        engine.process_block(&mut out);
+        assert!(
+            out.iter().any(|sample| *sample != 0.0),
+            "mid-note is silent"
+        );
+
+        session.set_playhead(10 * second);
+        for _ in 0..second as usize / BLOCK {
+            engine.process_block(&mut out);
+        }
+        assert!(
+            out.iter().all(|sample| *sample == 0.0),
+            "note hangs after seek"
+        );
+    }
+
     const CLIP_FRAMES: u64 = 1024;
 
     #[derive(Debug)]

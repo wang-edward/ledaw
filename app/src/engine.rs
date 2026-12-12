@@ -152,6 +152,9 @@ impl Engine {
                 (TrackSource::Instrument { instrument, clips }, Some(instrument_state)) => {
                     self.note_events.clear();
                     if self.playing {
+                        if self.chase {
+                            instrument_state.all_notes_off();
+                        }
                         for clip in clips {
                             if clip.start >= end || clip.start + clip.length < start {
                                 continue;
