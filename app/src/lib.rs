@@ -1106,6 +1106,94 @@ mod tests {
     }
 
     #[test]
+    fn bug_edits_and_stops_click() {
+        let jump = |out: &[f32]| {
+            out.windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0f32, f32::max)
+        };
+        let sine: Vec<f32> = (0..SR as usize * 4)
+            .map(|i| (2.0 * std::f32::consts::PI * 220.0 * i as f32 / SR).sin() * 0.8)
+            .collect();
+        let smooth = jump(&sine);
+        let mut report = Vec::new();
+
+        let (mut sess, mut engine) = session(vec![Track::new(TrackSource::Audio {
+            clips: vec![AudioClip::new(
+                0,
+                AudioBuffer {
+                    samples: sine.clone(),
+                    sample_rate: SR,
+                },
+            )],
+        })]);
+        sess.toggle_play();
+        let mut out = blocks(&mut engine, 40);
+        sess.toggle_play();
+        out.extend(blocks(&mut engine, 4));
+        report.push(("stop during an audio clip", jump(&out)));
+
+        let (mut sess, mut engine) = session(vec![Track::new(TrackSource::Audio {
+            clips: vec![AudioClip::new(
+                0,
+                AudioBuffer {
+                    samples: sine.clone(),
+                    sample_rate: SR,
+                },
+            )],
+        })]);
+        sess.cut(10_037..20_011, true);
+        sess.publish();
+        sess.toggle_play();
+        report.push((
+            "cut in the middle of an audio clip",
+            jump(&blocks(&mut engine, 100)),
+        ));
+
+        let sampler = Sampler::new(AudioBuffer {
+            samples: sine.clone(),
+            sample_rate: SR,
+        });
+        let ctx = Context::new(SR, 120.0);
+        let mut state = sampler.new_state();
+        state.note_on(60);
+        let mut out = vec![0.0; BLOCK * 20];
+        for (b, block) in out.chunks_mut(BLOCK).enumerate() {
+            if b == 10 {
+                state.note_off(60);
+            }
+            sampler.process(&mut state, &ctx, block);
+        }
+        report.push(("sampler note-off", jump(&out)));
+
+        let bad: Vec<_> = report.iter().filter(|(_, j)| *j > 4.0 * smooth).collect();
+        assert!(
+            bad.is_empty(),
+            "steady sine steps at most {smooth:.3} per sample, but: {bad:?}"
+        );
+    }
+
+    #[test]
+    fn bug_lpf_cutoff_zero_holds_dc() {
+        use crate::audio::{Lpf, LpfState};
+        let ctx = Context::new(SR, 120.0);
+        let mut lpf = Lpf::new();
+        let mut state = LpfState::default();
+        for i in 0..1000 {
+            lpf.process(&mut state, &ctx, if i % 200 < 100 { 0.8 } else { -0.8 });
+        }
+        lpf.cutoff.set(0.0);
+        let mut last = 0.0;
+        for _ in 0..(SR as usize) {
+            last = lpf.process(&mut state, &ctx, 0.0);
+        }
+        assert!(
+            last.abs() < 1e-3,
+            "after cutoff -> 0 and 1s of silence the LPF still outputs DC {last}"
+        );
+    }
+
+    #[test]
     #[ignore]
     fn levels() {
         let ctx = Context::new(SR, 120.0);
