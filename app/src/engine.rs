@@ -93,7 +93,6 @@ impl Engine {
     }
 
     /// Fill `out` (mono) with one block. Asserts finiteness in debug builds.
-    /// This is block-accurate midi, not sample accurate.
     pub fn process_block(&mut self, out: &mut [Sample]) {
         while let Ok(message) = self.messages.try_recv() {
             match message {
@@ -143,8 +142,8 @@ impl Engine {
 
             match (&track.source, &mut state.instrument) {
                 (TrackSource::Instrument { instrument, clips }, Some(instrument_state)) => {
+                    self.note_events.clear();
                     if self.playing {
-                        self.note_events.clear();
                         for clip in clips {
                             if clip.start >= end || clip.start + clip.length < start {
                                 continue;
@@ -164,14 +163,18 @@ impl Engine {
                             }
                         }
                         self.note_events.sort_unstable();
-                        for &(_, event) in &self.note_events {
-                            match event {
-                                NoteEvent::Off(note) => instrument_state.note_off(note),
-                                NoteEvent::On(note) => instrument_state.note_on(note),
-                            }
-                        }
                     }
-                    instrument.process(instrument_state, &self.ctx, buffer);
+                    let mut from = 0;
+                    for &(frame, event) in &self.note_events {
+                        let at = (frame - start) as usize;
+                        instrument.process(instrument_state, &self.ctx, &mut buffer[from..at]);
+                        match event {
+                            NoteEvent::Off(note) => instrument_state.note_off(note),
+                            NoteEvent::On(note) => instrument_state.note_on(note),
+                        }
+                        from = at;
+                    }
+                    instrument.process(instrument_state, &self.ctx, &mut buffer[from..]);
                 }
                 (TrackSource::Audio { clips }, None) => {
                     if self.playing {

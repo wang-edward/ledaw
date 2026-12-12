@@ -136,6 +136,37 @@ mod tests {
     }
 
     #[test]
+    fn clip_notes_are_sample_accurate() {
+        use crate::instrument::sampler::SamplerUi;
+        use crate::midi::Note;
+
+        let sampler = Sampler::new(AudioBuffer {
+            samples: vec![1.0; BLOCK * 2],
+            sample_rate: SR,
+        });
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+            instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+            clips: vec![MidiClip {
+                start: 0,
+                length: BLOCK as u64,
+                notes: vec![Note {
+                    start: 64,
+                    end: 192,
+                    note: 60,
+                }],
+            }],
+        })]);
+        session.toggle_play();
+
+        let mut out = vec![0.0; BLOCK];
+        engine.process_block(&mut out);
+
+        assert!(out[..64].iter().all(|sample| *sample == 0.0));
+        assert!(out[64..192].iter().all(|sample| *sample == 1.0));
+        assert!(out[192..].iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
     fn audio_clip_plays_only_while_transport_runs() {
         let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/perfect.wav"));
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Audio {
