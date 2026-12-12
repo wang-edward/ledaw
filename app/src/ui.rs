@@ -260,6 +260,8 @@ impl TimelineUi {
                     }
                 }
                 (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
+                (Key::U, Mods::None) => eng.undo(),
+                (Key::U, Mods::Shift) => eng.redo(),
                 (Key::Enter, _) => self.screen = TimelineScreen::Track,
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {

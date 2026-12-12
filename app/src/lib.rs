@@ -447,6 +447,31 @@ mod tests {
         }
 
         #[test]
+        fn undo_then_redo_restores(
+            clips in clips(),
+            edits in vec((0..3000u64, 1..2000u64, any::<bool>()), 1..8),
+            frames in vec(0..5000u64, 32),
+        ) {
+            let (mut session, _engine) = clip_session(clips);
+            let before = hear(&session, &frames);
+            for &(start, length, paste) in &edits {
+                match paste {
+                    true => session.paste(start),
+                    false => session.cut(start..start + length, true),
+                }
+            }
+            let after = hear(&session, &frames);
+            for _ in &edits {
+                session.undo();
+            }
+            prop_assert_eq!(hear(&session, &frames), before);
+            for _ in &edits {
+                session.redo();
+            }
+            prop_assert_eq!(hear(&session, &frames), after);
+        }
+
+        #[test]
         fn cut_silences_only_the_range(
             clips in clips(),
             start in 0..3000u64,
