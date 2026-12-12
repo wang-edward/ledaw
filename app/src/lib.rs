@@ -1072,6 +1072,86 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn lpf_corner() {
+        use crate::audio::{Lpf, LpfState};
+        let ctx = Context::new(SR, 120.0);
+        for cutoff in [500.0f32, 1000.0, 2000.0, 5000.0] {
+            for res in [0.0f32, 0.5] {
+                let gain = |freq: f32| {
+                    let mut lpf = Lpf::new();
+                    lpf.cutoff.set(cutoff);
+                    lpf.resonance.set(res);
+                    let mut state = LpfState::default();
+                    let mut peak = 0.0f32;
+                    for i in 0..(SR as usize / 2) {
+                        let x = 0.01 * (2.0 * std::f32::consts::PI * freq * i as f32 / SR).sin();
+                        let y = lpf.process(&mut state, &ctx, x);
+                        if i > SR as usize / 4 {
+                            peak = peak.max(y.abs());
+                        }
+                    }
+                    peak / 0.01
+                };
+                let pass = gain(20.0);
+                let mut f = 20.0f32;
+                while gain(f) > pass * 0.7071 && f < 20_000.0 {
+                    f *= 1.05;
+                }
+                eprintln!(
+                    "CORNER cutoff {cutoff} res {res}: passband {pass:.2}x, -3dB at {f:.0}Hz"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn levels() {
+        let ctx = Context::new(SR, 120.0);
+        let juno = Juno::new();
+        for chord in [&[60u8][..], &[60, 64, 67], &[48, 60, 64, 67, 72]] {
+            let mut state = juno.new_state();
+            for &n in chord {
+                state.note_on(n);
+            }
+            let mut out = vec![0.0; SR as usize];
+            for block in out.chunks_mut(BLOCK) {
+                juno.process(&mut state, &ctx, block);
+            }
+            let peak = out.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+            eprintln!("LEVEL juno {chord:?}: peak {peak:.2}");
+        }
+        let sampler = Sampler::default();
+        for chord in [&[60u8][..], &[60, 64, 67]] {
+            let mut state = sampler.new_state();
+            for &n in chord {
+                state.note_on(n);
+            }
+            let mut out = vec![0.0; 4 * SR as usize];
+            for block in out.chunks_mut(BLOCK) {
+                sampler.process(&mut state, &ctx, block);
+            }
+            let peak = out.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+            eprintln!("LEVEL sampler {chord:?}: peak {peak:.2}");
+        }
+        use crate::audio::{Lpf, LpfState};
+        for freq in [50.0f32, 500.0, 5000.0, 10000.0] {
+            let lpf = Lpf::new();
+            let mut state = LpfState::default();
+            let mut peak = 0.0f32;
+            for i in 0..(SR as usize) {
+                let x = 0.1 * (2.0 * std::f32::consts::PI * freq * i as f32 / SR).sin();
+                let y = lpf.process(&mut state, &ctx, x);
+                if i > SR as usize / 2 {
+                    peak = peak.max(y.abs());
+                }
+            }
+            eprintln!("LEVEL lpf default gain at {freq}Hz: {:.2}x", peak / 0.1);
+        }
+    }
+
+    #[test]
     fn audio_and_plugins_are_block_size_invariant() {
         use crate::plugin::{Plugin, PluginKind};
         use crate::project::{Id, PluginSlot};
