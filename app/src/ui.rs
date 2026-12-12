@@ -126,6 +126,10 @@ impl App {
         }
     }
 
+    pub fn session(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
     pub fn handle_input(&mut self, input: Input) {
         let eng = &mut self.session;
         match self.mode {
