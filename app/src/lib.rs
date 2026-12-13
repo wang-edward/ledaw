@@ -496,6 +496,37 @@ mod tests {
         }
 
         #[test]
+        fn undo_and_redo_each_edit(
+            clips in random_clips(),
+            edits in vec((0..2 * CLIP_FRAMES, 1..CLIP_FRAMES, any::<bool>()), 1..8),
+        ) {
+            let (mut session, _engine) = session_with_clips(clips);
+            let contents = |session: &Session| {
+                (0..4 * CLIP_FRAMES)
+                    .map(|frame| contents_at(&session.track(0).source, frame))
+                    .collect::<Vec<_>>()
+            };
+            for &(start, length, paste) in &edits {
+                let before = contents(&session);
+                match paste {
+                    true => session.paste(start),
+                    false => session.cut(start..start + length, true),
+                }
+                let after = contents(&session);
+                if after != before {
+                    session.toggle_play();
+                    session.undo();
+                    assert_eq!(contents(&session), after, "undo while playing");
+                    session.toggle_play();
+                    session.undo();
+                    assert_eq!(contents(&session), before, "undo");
+                    session.redo();
+                    assert_eq!(contents(&session), after, "redo");
+                }
+            }
+        }
+
+        #[test]
         fn random_keys_dont_crash(clips in random_clips(), inputs in {
             let key = select(&POLL_KEYS);
             let mods = select(&[Mods::None, Mods::Shift, Mods::Meta, Mods::ShiftMeta]);
