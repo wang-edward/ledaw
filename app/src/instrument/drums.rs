@@ -66,10 +66,17 @@ impl Drums {
 
 impl DrumsState {
     pub fn note_on(&mut self, note: u8) {
-        if let Some(v) = self.voices.iter_mut().find(|v| v.pad.is_none()) {
-            v.pad = Some(note as usize % 12);
-            v.position = 0.0;
-        }
+        let age = |v: &Voice| match v.pad {
+            None => f32::INFINITY,
+            Some(_) => v.position,
+        };
+        let v = self
+            .voices
+            .iter_mut()
+            .max_by(|a, b| age(a).total_cmp(&age(b)))
+            .expect("NUM_VOICES > 0");
+        v.pad = Some(note as usize % 12);
+        v.position = 0.0;
     }
 
     pub fn note_off(&mut self, _note: u8) {}
