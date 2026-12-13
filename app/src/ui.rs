@@ -269,10 +269,12 @@ impl TimelineUi {
         };
         let scope = self.scope(eng);
         match (&mut self.screen, input) {
+            (TimelineScreen::MidiEditor, Input::Press { key: Key::U, .. }) => {}
             (screen, Input::Press { key: Key::U, mods }) => {
                 match mods {
+                    Mods::None => eng.undo(scope),
                     Mods::Shift => eng.redo(scope),
-                    _ => eng.undo(scope),
+                    _ => {}
                 }
                 if let TimelineScreen::Track(track_ui) = screen {
                     let plugins = eng.track(eng.active_track).plugins.len();
