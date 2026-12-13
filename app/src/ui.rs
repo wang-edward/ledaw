@@ -472,6 +472,29 @@ impl TimelineUi {
                 for i in 0..num_rows {
                     let row_y = i as i32 * ROW_HEIGHT + HEADER_HEIGHT;
                     d.draw_rectangle_lines(0, row_y, WIDTH, ROW_HEIGHT, Color::DARKGRAY);
+                    let recording = eng.is_recording_track(i);
+                    let (low, high) = match &eng.track(i).source {
+                        TrackSource::Instrument { clips, .. } => clips
+                            .iter()
+                            .flat_map(|clip| clip.notes.iter().map(|note| note.note))
+                            .chain(
+                                eng.recording_preview_notes()
+                                    .filter(|_| recording)
+                                    .map(|note| note.note),
+                            )
+                            .fold((u8::MAX, u8::MIN), |(low, high), pitch| {
+                                (low.min(pitch), high.max(pitch))
+                            }),
+                        TrackSource::Audio { .. } => (0, 0),
+                    };
+                    let note_y = |pitch: u8| {
+                        row_y
+                            + 2
+                            + match high > low {
+                                true => 23 - (pitch - low) as i32 * 23 / (high - low) as i32,
+                                false => 12,
+                            }
+                    };
                     match &eng.track(i).source {
                         TrackSource::Instrument { clips, .. } => {
                             for clip in clips {
@@ -504,8 +527,7 @@ impl TimelineUi {
                                     ) else {
                                         continue;
                                     };
-                                    let slot = 23 - (note.note % 24) as i32;
-                                    let ny = row_y + 2 + slot;
+                                    let ny = note_y(note.note);
                                     d.draw_line(x1, ny, x2, ny, Color::GREEN);
                                 }
                             }
@@ -564,13 +586,12 @@ impl TimelineUi {
                         }
                     }
 
-                    if eng.is_recording_track(i) {
+                    if recording {
                         for note in eng.recording_preview_notes() {
                             let Some((x1, x2)) = visible_span(note.start, note.end) else {
                                 continue;
                             };
-                            let slot = 23 - (note.note % 24) as i32;
-                            let ny = row_y + 2 + slot;
+                            let ny = note_y(note.note);
                             d.draw_line(x1, ny, x2, ny, Color::RED);
                         }
                     }
