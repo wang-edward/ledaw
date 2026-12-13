@@ -85,11 +85,11 @@ impl Session {
                 sample_rate,
             })),
             held_notes: [None; 128],
-            record_buffer: Vec::with_capacity(500), // preallocate 500 notes
+            record_buffer: Vec::with_capacity(500),
             recording_track: None,
             record_start: 0,
             audio_record_sample_rate: sample_rate,
-            audio_record_buffer: Vec::with_capacity((sample_rate * 60.0 * 3.0) as usize), // preallocate 3 minutes
+            audio_record_buffer: Vec::with_capacity((sample_rate * 60.0 * 3.0) as usize),
             clipboard: None,
         };
         (session, engine)

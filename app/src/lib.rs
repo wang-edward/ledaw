@@ -1,5 +1,3 @@
-//! ledaw — Rust port of the Zig groovebox engine.
-
 pub mod audio;
 pub mod audio_in;
 pub mod audio_out;
@@ -55,7 +53,7 @@ mod tests {
         let mut state = synth.new_state();
         let mut out = vec![0.0; BLOCK];
 
-        state.note_on(69); // A4
+        state.note_on(69);
         state.note_on(72);
 
         let mut peak = 0.0f32;
@@ -70,7 +68,6 @@ mod tests {
 
         state.note_off(69);
         state.note_off(72);
-        // run long enough for the 0.6s release to finish
         for _ in 0..(SR as usize / BLOCK + 200) {
             synth.process(&mut state, &ctx, &mut out);
         }

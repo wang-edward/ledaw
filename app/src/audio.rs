@@ -1,4 +1,3 @@
-//! DSP primitives used by the fixed, owned signal chain.
 use std::path::Path;
 
 pub type Sample = f32;

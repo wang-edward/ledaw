@@ -5,7 +5,6 @@ use crate::input::{Input, Key, Mods, POLL_KEYS};
 pub const WIDTH: i32 = 128;
 pub const HEIGHT: i32 = 128;
 
-/// Map our raylib-free `Key` onto raylib's `KeyboardKey` for polling.
 pub fn rl_key(k: Key) -> KeyboardKey {
     use Key::*;
     use raylib::consts::KeyboardKey::*;
@@ -79,7 +78,6 @@ pub fn rl_key(k: Key) -> KeyboardKey {
     }
 }
 
-/// Collect this frame's key presses then releases (mirrors `interface.nextEvent`'s order).
 pub fn poll_inputs(rl: &RaylibHandle) -> Vec<Input> {
     use raylib::consts::KeyboardKey::*;
     let mut out = Vec::new();

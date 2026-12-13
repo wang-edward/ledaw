@@ -1,9 +1,3 @@
-//! Desktop entry point. Ports `main.zig`'s setup (demo lead + bass tracks), the cpal audio
-//! stream, and the raylib loop that renders into a 128x128 texture and blits it scaled to a
-//! square in the window. Hardware/OLED path removed.
-//!
-//! Build/run the full app: `cargo run`
-
 fn main() {
     use raylib::prelude::*;
 
@@ -17,7 +11,6 @@ fn main() {
     use ledaw::session::Session;
     use ledaw::ui::{App, Icons};
 
-    // Engine must run at the device sample rate.
     let sr = audio_out::default_output_sample_rate().unwrap_or(48_000.0);
     let tempo = 120.0f32;
 
@@ -27,7 +20,6 @@ fn main() {
         note,
     };
 
-    // Demo melody + bass (from main.zig).
     let lead = [
         n(0.0, 0.9, 60),
         n(1.0, 1.9, 60),
@@ -86,7 +78,6 @@ fn main() {
     };
     let (session, engine) = Session::new(project, sr);
 
-    // Audio stream (held until the end of main).
     let _audio = audio_out::start(engine).expect("failed to start audio");
     let _audio_in = match audio_in::start(session.input()) {
         Ok(audio_in) => Some(audio_in),
@@ -96,7 +87,6 @@ fn main() {
         }
     };
 
-    // Window + 128x128 render target.
     let (mut rl, thread) = raylib::init().size(512, 512).title("LeDaw").build();
     rl.set_target_fps(60);
     rl.set_exit_key(None); // ESC shouldn't close

@@ -1,5 +1,3 @@
-//! Polyphonic synth with an owned `Osc -> Lpf -> Adsr` chain per voice.
-
 use raylib::prelude::*;
 
 use crate::audio::{Adsr, AdsrStage, Context, Lpf, LpfState, Osc, OscKind, Sample};
@@ -81,7 +79,6 @@ impl Juno {
         }
     }
 
-    /// Sum all voices into `out`.
     pub fn process(&self, state: &mut JunoState, ctx: &Context, out: &mut [Sample]) {
         out.fill(0.0);
         let mut lpf = Lpf::new();
@@ -125,7 +122,6 @@ impl JunoState {
         }
     }
 
-    /// True if every voice has fully released (used by tests/diagnostics).
     pub fn is_idle(&self) -> bool {
         self.voices.iter().all(|v| v.adsr.stage == AdsrStage::Idle)
     }

@@ -1,8 +1,3 @@
-//! Input abstraction. The Zig code used `rl.KeyboardKey` directly throughout the
-//! logic. Here we define our own `Key` so the MIDI mapping and UI state machine stay
-//! free of the raylib dependency; `interface.rs` maps `raylib::consts::KeyboardKey`
-//! into this enum at the edge.
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Key {
     A,
@@ -73,7 +68,6 @@ pub enum Key {
     Delete,
 }
 
-/// The keys polled each frame (mirrors `interface.poll_keys`).
 pub const POLL_KEYS: [Key; 66] = {
     use Key::*;
     [

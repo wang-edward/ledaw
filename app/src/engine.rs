@@ -101,7 +101,6 @@ impl Engine {
             .and_then(|state| state.instrument.as_mut())
     }
 
-    /// Fill `out` (mono) with one block. Asserts finiteness in debug builds.
     pub fn process_block(&mut self, out: &mut [Sample]) {
         let mut chase = false;
         while let Ok(message) = self.messages.try_recv() {
