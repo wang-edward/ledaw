@@ -1,3 +1,4 @@
+pub mod drums;
 pub mod juno;
 pub mod sampler;
 
@@ -5,7 +6,9 @@ use raylib::prelude::*;
 
 use crate::audio::{Context, Sample};
 use crate::input::Input;
+use crate::midi::Frame;
 use crate::ui::Action;
+use drums::{Drums, DrumsState, DrumsUi};
 use juno::{Juno, JunoState, JunoUi};
 use sampler::{Sampler, SamplerState, SamplerUi};
 
@@ -13,15 +16,21 @@ use sampler::{Sampler, SamplerState, SamplerUi};
 pub enum InstrumentKind {
     Juno,
     Sampler,
+    Drums,
 }
 
-pub const LIST: [InstrumentKind; 2] = [InstrumentKind::Juno, InstrumentKind::Sampler];
+pub const LIST: [InstrumentKind; 3] = [
+    InstrumentKind::Juno,
+    InstrumentKind::Sampler,
+    InstrumentKind::Drums,
+];
 
 impl InstrumentKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Juno => "juno",
             Self::Sampler => "sampler",
+            Self::Drums => "drums",
         }
     }
 }
@@ -30,16 +39,19 @@ impl InstrumentKind {
 pub enum Instrument {
     Juno(Juno),
     Sampler(Sampler),
+    Drums(Drums),
 }
 
 pub enum InstrumentUi {
     Juno(JunoUi),
     Sampler(SamplerUi),
+    Drums(DrumsUi),
 }
 
 pub enum InstrumentState {
     Juno(JunoState),
     Sampler(SamplerState),
+    Drums(DrumsState),
 }
 
 impl Instrument {
@@ -47,6 +59,7 @@ impl Instrument {
         match kind {
             InstrumentKind::Juno => Self::Juno(Juno::new()),
             InstrumentKind::Sampler => Self::Sampler(Sampler::default()),
+            InstrumentKind::Drums => Self::Drums(Drums::default()),
         }
     }
 
@@ -54,6 +67,7 @@ impl Instrument {
         match self {
             Self::Juno(_) => InstrumentKind::Juno,
             Self::Sampler(_) => InstrumentKind::Sampler,
+            Self::Drums(_) => InstrumentKind::Drums,
         }
     }
 
@@ -61,6 +75,7 @@ impl Instrument {
         match self {
             Self::Juno(juno) => InstrumentState::Juno(juno.new_state()),
             Self::Sampler(sampler) => InstrumentState::Sampler(sampler.new_state()),
+            Self::Drums(drums) => InstrumentState::Drums(drums.new_state()),
         }
     }
 
@@ -70,6 +85,7 @@ impl Instrument {
             (Self::Sampler(sampler), InstrumentState::Sampler(state)) => {
                 sampler.process(state, ctx, out)
             }
+            (Self::Drums(drums), InstrumentState::Drums(state)) => drums.process(state, ctx, out),
             _ => unreachable!("an instrument's state is created from that instrument"),
         }
     }
@@ -78,6 +94,7 @@ impl Instrument {
         match self {
             Self::Juno(_) => InstrumentUi::Juno(JunoUi::new()),
             Self::Sampler(_) => InstrumentUi::Sampler(SamplerUi::new()),
+            Self::Drums(_) => InstrumentUi::Drums(DrumsUi::new()),
         }
     }
 }
@@ -87,6 +104,7 @@ impl InstrumentUi {
         match (self, instrument) {
             (Self::Juno(ui), Instrument::Juno(juno)) => ui.handle_input(juno, input),
             (Self::Sampler(ui), Instrument::Sampler(sampler)) => ui.handle_input(sampler, input),
+            (Self::Drums(ui), Instrument::Drums(drums)) => ui.handle_input(drums, input),
             _ => Action::GoBack,
         }
     }
@@ -95,16 +113,18 @@ impl InstrumentUi {
         match (self, instrument) {
             (Self::Juno(ui), Instrument::Juno(juno)) => ui.render(juno, d),
             (Self::Sampler(ui), Instrument::Sampler(sampler)) => ui.render(sampler, d),
+            (Self::Drums(ui), Instrument::Drums(drums)) => ui.render(drums, d),
             _ => {}
         }
     }
 }
 
 impl InstrumentState {
-    pub fn note_on(&mut self, note: u8) {
+    pub fn note_on(&mut self, note: u8, offset: Frame) {
         match self {
             Self::Juno(x) => x.note_on(note),
-            Self::Sampler(x) => x.note_on(note),
+            Self::Sampler(x) => x.note_on(note, offset),
+            Self::Drums(x) => x.note_on(note, offset),
         }
     }
 
@@ -112,6 +132,7 @@ impl InstrumentState {
         match self {
             Self::Juno(x) => x.note_off(note),
             Self::Sampler(x) => x.note_off(note),
+            Self::Drums(x) => x.note_off(note),
         }
     }
 
@@ -119,6 +140,7 @@ impl InstrumentState {
         match self {
             Self::Juno(x) => x.all_notes_off(),
             Self::Sampler(x) => x.all_notes_off(),
+            Self::Drums(x) => x.all_notes_off(),
         }
     }
 }

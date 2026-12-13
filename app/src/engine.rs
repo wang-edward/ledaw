@@ -21,7 +21,7 @@ pub enum Message {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum NoteEvent {
     Off(u8),
-    On(u8),
+    On(u8, Frame),
 }
 
 struct TrackState {
@@ -75,6 +75,7 @@ impl Engine {
                     (instrument, &state.instrument),
                     (Instrument::Juno(_), Some(InstrumentState::Juno(_)))
                         | (Instrument::Sampler(_), Some(InstrumentState::Sampler(_)))
+                        | (Instrument::Drums(_), Some(InstrumentState::Drums(_)))
                 )
             {
                 state.instrument = Some(instrument.new_state());
@@ -128,7 +129,7 @@ impl Engine {
                 }
                 Message::NoteOn(track, note) => {
                     if let Some(instrument) = self.instrument(track) {
-                        instrument.note_on(note);
+                        instrument.note_on(note, 0);
                     }
                 }
                 Message::NoteOff(track, note) => {
@@ -175,7 +176,8 @@ impl Engine {
                                 if onset < end && (start <= onset || (chase && start < release)) {
                                     let at = onset.max(start);
                                     self.note_events.push((at, NoteEvent::Off(note.note)));
-                                    self.note_events.push((at, NoteEvent::On(note.note)));
+                                    self.note_events
+                                        .push((at, NoteEvent::On(note.note, at - onset)));
                                 }
                                 if start <= release
                                     && release < end
@@ -199,7 +201,7 @@ impl Engine {
                         instrument.process(instrument_state, &self.ctx, &mut buffer[from..at]);
                         match event {
                             NoteEvent::Off(note) => instrument_state.note_off(note),
-                            NoteEvent::On(note) => instrument_state.note_on(note),
+                            NoteEvent::On(note, offset) => instrument_state.note_on(note, offset),
                         }
                         from = at;
                     }
