@@ -4,7 +4,7 @@ from manifold3d import CrossSection, Manifold
 import stl
 
 R = 7.8
-H = 16.0
+H = 18.6
 SPIKES = 36
 SPIKE_DEPTH = 0.6
 CHAMFER = 0.6
