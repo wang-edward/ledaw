@@ -242,9 +242,9 @@ pub struct LpfState {
 
 #[derive(Clone, PartialEq)]
 pub struct Delay {
-    pub delay_time: Param,
+    pub delay_time: Param, // seconds
     pub feedback: Param,
-    pub mix: Param,
+    pub mix: Param, // [0, 1]
 }
 
 impl Delay {
