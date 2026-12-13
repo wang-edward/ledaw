@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
 
 use crate::audio::{Context, Sample};
-use crate::instrument::InstrumentState;
+use crate::instrument::{Instrument, InstrumentState};
 use crate::midi::Frame;
 use crate::plugin::PluginState;
 use crate::project::{Id, Project, TrackSource};
@@ -63,13 +63,22 @@ impl Engine {
 
     fn sync(&mut self) {
         for track in &self.project.tracks {
-            self.tracks.entry(track.id).or_insert_with(|| TrackState {
+            let state = self.tracks.entry(track.id).or_insert_with(|| TrackState {
                 instrument: match &track.source {
                     TrackSource::Instrument { instrument, .. } => Some(instrument.new_state()),
                     TrackSource::Audio { .. } => None,
                 },
                 buffer: Vec::new(),
             });
+            if let TrackSource::Instrument { instrument, .. } = &track.source
+                && !matches!(
+                    (instrument, &state.instrument),
+                    (Instrument::Juno(_), Some(InstrumentState::Juno(_)))
+                        | (Instrument::Sampler(_), Some(InstrumentState::Sampler(_)))
+                )
+            {
+                state.instrument = Some(instrument.new_state());
+            }
             for slot in &track.plugins {
                 self.plugins
                     .entry(slot.id)
