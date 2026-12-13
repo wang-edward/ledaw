@@ -32,7 +32,7 @@ impl PluginKind {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Plugin {
     Lpf(LpfPlugin),
     Delay(DelayPlugin),

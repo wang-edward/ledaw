@@ -15,6 +15,12 @@ pub struct Sampler {
     root_note: u8,
 }
 
+impl PartialEq for Sampler {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.sample, &other.sample) && self.root_note == other.root_note
+    }
+}
+
 pub struct SamplerState {
     voices: Vec<SamplerVoice>,
 }

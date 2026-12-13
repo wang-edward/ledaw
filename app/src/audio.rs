@@ -80,7 +80,7 @@ impl Context {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Param {
     val: f32,
     pub min: f32,
@@ -169,7 +169,7 @@ impl Osc {
 }
 
 /// Moog ladder, D'Angelo/Valimaki "An Improved Virtual Analog Model".
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Lpf {
     pub drive: Param,
     pub resonance: Param,
@@ -235,7 +235,7 @@ pub struct LpfState {
     tv: [f32; 4],
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Delay {
     pub delay_time: Param, // seconds
     pub feedback: Param,
@@ -292,7 +292,7 @@ impl DelayState {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Flanger {
     pub rate: Param,  // Hz
     pub depth: Param, // ms

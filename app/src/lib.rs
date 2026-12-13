@@ -250,6 +250,42 @@ mod tests {
     }
 
     #[test]
+    fn edits_reach_the_engine_on_publish() {
+        use crate::midi::Note;
+
+        let sampler = Sampler::new(AudioBuffer {
+            samples: vec![1.0; BLOCK * 8],
+            sample_rate: SR,
+        });
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+            instrument: Instrument::Sampler(sampler),
+            clips: Vec::new(),
+        })]);
+        if let TrackSource::Instrument { clips, .. } = &mut session.track_mut(0).source {
+            clips.push(MidiClip {
+                start: 0,
+                length: 4096,
+                notes: vec![Note {
+                    start: 0,
+                    end: 4096,
+                    note: 60,
+                }],
+            });
+        }
+        let mut out = vec![0.0; BLOCK];
+
+        session.toggle_play();
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| *sample == 0.0), "before publish");
+
+        session.toggle_play();
+        session.publish();
+        session.toggle_play();
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| *sample == 1.0), "after publish");
+    }
+
+    #[test]
     fn audio_clip_plays_only_while_transport_runs() {
         let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/perfect.wav"));
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Audio {

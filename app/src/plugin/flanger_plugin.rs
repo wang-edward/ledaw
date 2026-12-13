@@ -7,7 +7,7 @@ use crate::theme::{COLOR1, COLOR2, COLOR3, COLOR4};
 
 use super::{Action, Knob, nudge};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct FlangerPlugin {
     dsp: Flanger,
 }

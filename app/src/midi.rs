@@ -2,7 +2,7 @@
 
 pub type Frame = u64;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Note {
     pub start: Frame,
     pub end: Frame,
