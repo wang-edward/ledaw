@@ -497,10 +497,11 @@ impl TimelineUi {
                     }
                     let note_y = |pitch: u8| {
                         let height = ROW_HEIGHT - 4;
-                        let slot = if low == high {
-                            height / 2
+                        let span = i32::from(high - low);
+                        let slot = if span < height {
+                            height - 1 - i32::from(pitch - low)
                         } else {
-                            i32::from(high - pitch) * (height - 1) / i32::from(high - low)
+                            i32::from(high - pitch) * (height - 1) / span
                         };
                         row_y + 2 + slot
                     };
