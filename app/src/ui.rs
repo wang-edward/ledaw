@@ -257,7 +257,8 @@ impl TimelineUi {
                     _ => Scope::Track(track.id),
                 }
             }
-            _ => Scope::Timeline,
+            TimelineScreen::MidiEditor => Scope::Track(eng.track(eng.active_track).id),
+            TimelineScreen::Overview => Scope::Timeline,
         }
     }
 
@@ -268,20 +269,16 @@ impl TimelineUi {
         };
         let scope = self.scope(eng);
         match (&mut self.screen, input) {
-            (
-                _,
-                Input::Press {
-                    key: Key::U,
-                    mods: Mods::None,
-                },
-            ) => eng.undo(scope),
-            (
-                _,
-                Input::Press {
-                    key: Key::U,
-                    mods: Mods::Shift,
-                },
-            ) => eng.redo(scope),
+            (screen, Input::Press { key: Key::U, mods }) => {
+                match mods {
+                    Mods::Shift => eng.redo(scope),
+                    _ => eng.undo(scope),
+                }
+                if let TimelineScreen::Track(track_ui) = screen {
+                    let plugins = eng.track(eng.active_track).plugins.len();
+                    track_ui.active_plugin = track_ui.active_plugin.min(plugins.saturating_sub(1));
+                }
+            }
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::D, Mods::None) if !eng.playing && operator.is_none() => {
                     self.pending = Some(Operator::Delete)

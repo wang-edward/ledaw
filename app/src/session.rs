@@ -40,7 +40,7 @@ pub struct InputBuffer {
 pub struct Session {
     pub project: Project,
     history: Vec<(Project, Scope)>,
-    cursor: usize,
+    current: usize,
     turning: Option<usize>,
     sample_rate: f32,
     pub playing: bool,
@@ -71,7 +71,7 @@ impl Session {
         let engine = Engine::new(sample_rate, project.clone(), receiver, playhead.clone());
         let session = Self {
             history: vec![(project.clone(), Scope::Timeline)],
-            cursor: 0,
+            current: 0,
             turning: None,
             project,
             sample_rate,
@@ -100,19 +100,23 @@ impl Session {
     }
 
     pub fn publish(&mut self, scope: Scope, turning: Option<usize>) {
-        if self.project != self.history[self.cursor].0 {
-            self.history.truncate(self.cursor + 1);
-            match turning.is_some() && turning == self.turning {
-                true => self.history[self.cursor] = (self.project.clone(), scope),
-                false => {
-                    self.history.push((self.project.clone(), scope));
-                    if self.history.len() > UNDO_STEPS + 1 {
-                        self.history.remove(0);
-                    }
-                    self.cursor = self.history.len() - 1;
+        if self.project != self.history[self.current].0 {
+            self.history.truncate(self.current + 1);
+            let merge = turning.is_some() && turning == self.turning;
+            if merge && self.project == self.history[self.current - 1].0 {
+                self.history.pop();
+                self.current -= 1;
+                self.turning = None;
+            } else if merge {
+                self.history[self.current] = (self.project.clone(), scope);
+            } else {
+                self.history.push((self.project.clone(), scope));
+                if self.history.len() > UNDO_STEPS + 1 {
+                    self.history.remove(0);
                 }
+                self.current = self.history.len() - 1;
+                self.turning = turning;
             }
-            self.turning = turning;
             self.send(Message::Project(self.project.clone()));
         } else if turning != self.turning {
             self.turning = None;
@@ -120,24 +124,24 @@ impl Session {
     }
 
     pub fn undo(&mut self, scope: Scope) {
-        if !self.playing && self.cursor > 0 && scope.contains(self.history[self.cursor].1) {
-            self.cursor -= 1;
+        if !self.playing && self.current > 0 && scope.contains(self.history[self.current].1) {
+            self.current -= 1;
             self.restore();
         }
     }
 
     pub fn redo(&mut self, scope: Scope) {
         if !self.playing
-            && self.cursor + 1 < self.history.len()
-            && scope.contains(self.history[self.cursor + 1].1)
+            && self.current + 1 < self.history.len()
+            && scope.contains(self.history[self.current + 1].1)
         {
-            self.cursor += 1;
+            self.current += 1;
             self.restore();
         }
     }
 
     fn restore(&mut self) {
-        self.project = self.history[self.cursor].0.clone();
+        self.project = self.history[self.current].0.clone();
         self.turning = None;
         self.set_active_track(self.active_track);
         self.send(Message::Project(self.project.clone()));
