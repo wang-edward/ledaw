@@ -94,6 +94,7 @@ impl Engine {
 
     /// Fill `out` (mono) with one block. Asserts finiteness in debug builds.
     pub fn process_block(&mut self, out: &mut [Sample]) {
+        let mut chase = false;
         while let Ok(message) = self.messages.try_recv() {
             match message {
                 Message::Project(project) => {
@@ -101,7 +102,10 @@ impl Engine {
                     self.project = project;
                     self.sync();
                 }
-                Message::Play => self.playing = true,
+                Message::Play => {
+                    self.playing = true;
+                    chase = true;
+                }
                 Message::Stop => {
                     self.playing = false;
                     for state in self.tracks.values_mut() {
@@ -110,7 +114,10 @@ impl Engine {
                         }
                     }
                 }
-                Message::Seek(frame) => self.playhead.store(frame, Ordering::Relaxed),
+                Message::Seek(frame) => {
+                    self.playhead.store(frame, Ordering::Relaxed);
+                    chase = true;
+                }
                 Message::NoteOn(track, note) => {
                     if let Some(instrument) = self.instrument(track) {
                         instrument.note_on(note);
@@ -144,6 +151,9 @@ impl Engine {
                 (TrackSource::Instrument { instrument, clips }, Some(instrument_state)) => {
                     self.note_events.clear();
                     if self.playing {
+                        if chase {
+                            instrument_state.all_notes_off();
+                        }
                         for clip in clips {
                             if clip.start >= end || clip.start + clip.length < start {
                                 continue;
@@ -154,10 +164,21 @@ impl Engine {
                                 }
                                 let onset = clip.start + note.start;
                                 let release = clip.start + note.end.min(clip.length);
-                                if start <= onset && onset < end {
-                                    self.note_events.push((onset, NoteEvent::On(note.note)));
+                                if onset < end && (start <= onset || (chase && start < release)) {
+                                    let at = onset.max(start);
+                                    self.note_events.push((at, NoteEvent::Off(note.note)));
+                                    self.note_events.push((at, NoteEvent::On(note.note)));
                                 }
-                                if start <= release && release < end {
+                                if start <= release
+                                    && release < end
+                                    && !clips.iter().any(|other| {
+                                        other.notes.iter().any(|n| {
+                                            n.note == note.note
+                                                && other.start + n.start < release
+                                                && release < other.start + n.end.min(other.length)
+                                        })
+                                    })
+                                {
                                     self.note_events.push((release, NoteEvent::Off(note.note)));
                                 }
                             }
