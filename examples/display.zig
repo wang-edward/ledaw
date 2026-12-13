@@ -5,7 +5,7 @@
 //     DIN -> GPIO10 (MOSI),  CLK -> GPIO11 (SCLK),  CS -> GPIO7 (CE0 via spi0-1cs,cs0_pin=7)
 //     DC  -> GPIO6,   RST -> GPIO5
 //
-// Run: zig run test/test_display.zig   (user needs spi+gpio groups, else sudo)
+// Run: zig run examples/display.zig   (user needs spi+gpio groups, else sudo)
 
 const std = @import("std");
 const linux = std.os.linux;
