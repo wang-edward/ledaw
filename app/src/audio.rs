@@ -20,6 +20,12 @@ impl PartialEq for AudioBuffer {
 }
 
 impl AudioBuffer {
+    pub fn read(&self, position: f32) -> Option<Sample> {
+        let index = position as usize;
+        let fraction = position.fract();
+        Some(self.samples.get(index)? * (1.0 - fraction) + self.samples.get(index + 1)? * fraction)
+    }
+
     pub fn load_wav(path: impl AsRef<Path>) -> std::io::Result<Self> {
         Ok(Self::decode_wav(&std::fs::read(path)?))
     }
