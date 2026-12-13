@@ -5,7 +5,7 @@ use raylib::prelude::*;
 use crate::audio::Sample;
 use crate::input::{Input, Key, Mods};
 use crate::instrument::{Instrument, InstrumentKind, InstrumentUi, LIST as INSTRUMENT_LIST};
-use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
+use crate::interface::{self, HEIGHT, WIDTH, draw_list, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
 use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind, PluginUi};
 use crate::project::{Id, MAX_PLUGINS, MAX_TRACKS, PluginSlot, Track, TrackSource};
@@ -793,19 +793,6 @@ impl TrackUi {
                 }
             }
         }
-    }
-}
-
-fn draw_list<D: RaylibDraw>(d: &mut D, names: impl Iterator<Item = &'static str>, selected: usize) {
-    for (i, name) in names.enumerate() {
-        let y = i as i32 * 16;
-        let color = if i == selected {
-            Color::RED
-        } else {
-            Color::BLUE
-        };
-        d.draw_rectangle(0, y, 128, 16, Color::DARKGRAY);
-        d.draw_text(name, 0, y, 5, color);
     }
 }
 

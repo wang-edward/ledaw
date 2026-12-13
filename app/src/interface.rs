@@ -184,3 +184,22 @@ pub fn draw_text_centered<D: RaylibDraw>(
     let w = measure_text(text, size);
     d.draw_text(text, cx - w / 2, cy - size / 2, size, color);
 }
+
+pub fn draw_list<D: RaylibDraw>(
+    d: &mut D,
+    names: impl Iterator<Item = impl AsRef<str>>,
+    selected: usize,
+) {
+    let rows = (HEIGHT / 16) as usize;
+    let first = selected.saturating_sub(rows - 1);
+    for (i, name) in names.enumerate().skip(first).take(rows) {
+        let y = (i - first) as i32 * 16;
+        let color = if i == selected {
+            Color::RED
+        } else {
+            Color::BLUE
+        };
+        d.draw_rectangle(0, y, WIDTH, 16, Color::DARKGRAY);
+        d.draw_text(name.as_ref(), 0, y, 5, color);
+    }
+}
