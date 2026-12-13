@@ -6,6 +6,7 @@ use raylib::prelude::*;
 use crate::audio::{AudioBuffer, Context, Sample};
 use crate::input::{Input, Key};
 use crate::interface::draw_list;
+use crate::midi::Frame;
 use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
@@ -22,7 +23,7 @@ pub struct SamplerState {
 
 struct SamplerVoice {
     note: Option<u8>,
-    position: f32,
+    elapsed: f32,
 }
 
 impl Sampler {
@@ -47,12 +48,12 @@ impl Sampler {
             let sample_rate_ratio = self.sample.sample_rate / ctx.sample_rate;
             let increment = pitch_ratio * sample_rate_ratio;
 
-            let Some(sample) = self.sample.read(v.position) else {
+            let Some(sample) = self.sample.read(v.elapsed * increment) else {
                 v.note = None;
                 continue;
             };
             ans += sample;
-            v.position += increment;
+            v.elapsed += 1.0;
         }
         ans
     }
@@ -64,12 +65,12 @@ impl Sampler {
 }
 
 impl SamplerState {
-    pub fn note_on(&mut self, note: u8) {
+    pub fn note_on(&mut self, note: u8, offset: Frame) {
         let Some(voice) = self.voices.iter_mut().find(|v| v.note.is_none()) else {
             return;
         };
         voice.note = Some(note);
-        voice.position = 0.0;
+        voice.elapsed = offset as f32;
     }
     pub fn note_off(&mut self, note: u8) {
         for v in &mut self.voices {
@@ -96,7 +97,7 @@ impl SamplerVoice {
     pub fn new() -> Self {
         SamplerVoice {
             note: None,
-            position: 0f32,
+            elapsed: 0.0,
         }
     }
 }

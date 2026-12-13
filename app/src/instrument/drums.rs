@@ -7,6 +7,7 @@ use crate::audio::{AudioBuffer, Context, Sample};
 use crate::input::{Input, Key};
 use crate::instrument::sampler::sample_files;
 use crate::interface::draw_list;
+use crate::midi::Frame;
 use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
@@ -31,7 +32,7 @@ pub struct DrumsState {
 
 struct Voice {
     pad: Option<usize>,
-    position: f32,
+    elapsed: f32,
 }
 
 impl Drums {
@@ -40,7 +41,7 @@ impl Drums {
             voices: (0..NUM_VOICES)
                 .map(|_| Voice {
                     pad: None,
-                    position: 0.0,
+                    elapsed: 0.0,
                 })
                 .collect(),
         }
@@ -52,10 +53,10 @@ impl Drums {
             for v in &mut state.voices {
                 let Some(pad) = v.pad else { continue };
                 let sample = &self.pads[pad].sample;
-                match sample.read(v.position) {
+                match sample.read(v.elapsed * sample.sample_rate / ctx.sample_rate) {
                     Some(s) => {
                         *o += s;
-                        v.position += sample.sample_rate / ctx.sample_rate;
+                        v.elapsed += 1.0;
                     }
                     None => v.pad = None,
                 }
@@ -65,10 +66,10 @@ impl Drums {
 }
 
 impl DrumsState {
-    pub fn note_on(&mut self, note: u8) {
+    pub fn note_on(&mut self, note: u8, offset: Frame) {
         let age = |v: &Voice| match v.pad {
             None => f32::INFINITY,
-            Some(_) => v.position,
+            Some(_) => v.elapsed,
         };
         let v = self
             .voices
@@ -76,7 +77,7 @@ impl DrumsState {
             .max_by(|a, b| age(a).total_cmp(&age(b)))
             .expect("NUM_VOICES > 0");
         v.pad = Some(note as usize % 12);
-        v.position = 0.0;
+        v.elapsed = offset as f32;
     }
 
     pub fn note_off(&mut self, _note: u8) {}

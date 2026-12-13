@@ -6,6 +6,7 @@ use raylib::prelude::*;
 
 use crate::audio::{Context, Sample};
 use crate::input::Input;
+use crate::midi::Frame;
 use crate::ui::Action;
 use drums::{Drums, DrumsState, DrumsUi};
 use juno::{Juno, JunoState, JunoUi};
@@ -119,11 +120,11 @@ impl InstrumentUi {
 }
 
 impl InstrumentState {
-    pub fn note_on(&mut self, note: u8) {
+    pub fn note_on(&mut self, note: u8, offset: Frame) {
         match self {
             Self::Juno(x) => x.note_on(note),
-            Self::Sampler(x) => x.note_on(note),
-            Self::Drums(x) => x.note_on(note),
+            Self::Sampler(x) => x.note_on(note, offset),
+            Self::Drums(x) => x.note_on(note, offset),
         }
     }
 
