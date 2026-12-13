@@ -6,7 +6,31 @@ use std::sync::{Arc, Mutex};
 use crate::audio::{AudioBuffer, Sample};
 use crate::engine::{Engine, Message};
 use crate::midi::{Frame, Note};
-use crate::project::{AudioClip, MAX_TRACKS, MidiClip, Project, Track, TrackSource};
+use crate::project::{AudioClip, Id, MAX_TRACKS, MidiClip, Project, Track, TrackSource};
+
+const UNDO_STEPS: usize = 32;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Scope {
+    Timeline,
+    Track(Id),
+    Instrument(Id),
+    Plugin(Id, Id),
+}
+
+impl Scope {
+    fn contains(self, other: Scope) -> bool {
+        match (self, other) {
+            (Scope::Timeline, _) => true,
+            (Scope::Track(t), Scope::Track(u) | Scope::Instrument(u) | Scope::Plugin(u, _)) => {
+                t == u
+            }
+            (Scope::Instrument(t), Scope::Instrument(u)) => t == u,
+            (Scope::Plugin(_, p), Scope::Plugin(_, q)) => p == q,
+            _ => false,
+        }
+    }
+}
 
 pub struct InputBuffer {
     pub samples: Vec<Sample>,
@@ -15,7 +39,9 @@ pub struct InputBuffer {
 
 pub struct Session {
     pub project: Project,
-    published: Project,
+    history: Vec<(Project, Scope)>,
+    current: usize,
+    turning: Option<usize>,
     sample_rate: f32,
     pub playing: bool,
     pub recording: bool,
@@ -44,7 +70,9 @@ impl Session {
         let playhead = Arc::new(AtomicU64::new(0));
         let engine = Engine::new(sample_rate, project.clone(), receiver, playhead.clone());
         let session = Self {
-            published: project.clone(),
+            history: vec![(project.clone(), Scope::Timeline)],
+            current: 0,
+            turning: None,
             project,
             sample_rate,
             playing: false,
@@ -71,11 +99,52 @@ impl Session {
         self.input.clone()
     }
 
-    pub fn publish(&mut self) {
-        if self.project != self.published {
-            self.published = self.project.clone();
+    pub fn publish(&mut self, scope: Scope, turning: Option<usize>) {
+        if self.project != self.history[self.current].0 {
+            self.history.truncate(self.current + 1);
+            let merge = turning.is_some() && turning == self.turning;
+            if merge && self.project == self.history[self.current - 1].0 {
+                self.history.pop();
+                self.current -= 1;
+                self.turning = None;
+            } else if merge {
+                self.history[self.current] = (self.project.clone(), scope);
+            } else {
+                self.history.push((self.project.clone(), scope));
+                if self.history.len() > UNDO_STEPS + 1 {
+                    self.history.remove(0);
+                }
+                self.current = self.history.len() - 1;
+                self.turning = turning;
+            }
             self.send(Message::Project(self.project.clone()));
+        } else if turning != self.turning {
+            self.turning = None;
         }
+    }
+
+    pub fn undo(&mut self, scope: Scope) {
+        if !self.playing && self.current > 0 && scope.contains(self.history[self.current].1) {
+            self.current -= 1;
+            self.restore();
+        }
+    }
+
+    pub fn redo(&mut self, scope: Scope) {
+        if !self.playing
+            && self.current + 1 < self.history.len()
+            && scope.contains(self.history[self.current + 1].1)
+        {
+            self.current += 1;
+            self.restore();
+        }
+    }
+
+    fn restore(&mut self) {
+        self.project = self.history[self.current].0.clone();
+        self.turning = None;
+        self.set_active_track(self.active_track);
+        self.send(Message::Project(self.project.clone()));
     }
 
     fn send(&self, message: Message) {

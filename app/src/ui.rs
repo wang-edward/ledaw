@@ -9,7 +9,7 @@ use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
 use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind, PluginUi};
 use crate::project::{Id, MAX_PLUGINS, MAX_TRACKS, PluginSlot, Track, TrackSource};
-use crate::session::Session;
+use crate::session::{Scope, Session};
 
 pub enum Action {
     None,
@@ -172,7 +172,13 @@ impl App {
                 Input::Release { .. } => {}
             },
         }
-        self.session.publish();
+        self.session.publish(
+            self.timeline.scope(&self.session),
+            match input {
+                Input::Turn { knob, .. } => Some(knob),
+                _ => None,
+            },
+        );
     }
 
     pub fn render<D: RaylibDraw>(&mut self, d: &mut D) {
@@ -239,12 +245,42 @@ impl TimelineUi {
         self.cursor_focus(eng);
     }
 
+    fn scope(&self, eng: &Session) -> Scope {
+        match &self.screen {
+            TimelineScreen::Track(track_ui) => {
+                let track = eng.track(eng.active_track);
+                match track_ui.screen {
+                    TrackScreen::Plugin(_) => {
+                        Scope::Plugin(track.id, track.plugins[track_ui.active_plugin].id)
+                    }
+                    TrackScreen::Instrument(_) => Scope::Instrument(track.id),
+                    _ => Scope::Track(track.id),
+                }
+            }
+            TimelineScreen::MidiEditor => Scope::Track(eng.track(eng.active_track).id),
+            TimelineScreen::Overview => Scope::Timeline,
+        }
+    }
+
     fn handle_input(&mut self, input: Input, eng: &mut Session) {
         let operator = match input {
             Input::Press { .. } => self.pending.take(),
             _ => None,
         };
+        let scope = self.scope(eng);
         match (&mut self.screen, input) {
+            (TimelineScreen::MidiEditor, Input::Press { key: Key::U, .. }) => {}
+            (screen, Input::Press { key: Key::U, mods }) => {
+                match mods {
+                    Mods::None => eng.undo(scope),
+                    Mods::Shift => eng.redo(scope),
+                    _ => {}
+                }
+                if let TimelineScreen::Track(track_ui) = screen {
+                    let plugins = eng.track(eng.active_track).plugins.len();
+                    track_ui.active_plugin = track_ui.active_plugin.min(plugins.saturating_sub(1));
+                }
+            }
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::D, Mods::None) if !eng.playing && operator.is_none() => {
                     self.pending = Some(Operator::Delete)
