@@ -6,7 +6,6 @@ use crate::audio::AudioBuffer;
 use crate::instrument::Instrument;
 use crate::midi::{Frame, Note};
 use crate::plugin::Plugin;
-use crate::ui::TrackUi;
 
 pub const MAX_TRACKS: usize = 8;
 pub const MAX_PLUGINS: usize = 8;
@@ -32,7 +31,6 @@ pub struct Track {
     pub id: Id,
     pub source: TrackSource,
     pub plugins: Vec<PluginSlot>,
-    pub(crate) ui: TrackUi,
 }
 
 #[derive(Clone)]
@@ -72,7 +70,6 @@ impl Track {
             id: Id::unique(),
             source,
             plugins: Vec::new(),
-            ui: TrackUi::new(),
         }
     }
 }
