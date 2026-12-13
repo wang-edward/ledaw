@@ -4,10 +4,10 @@ use raylib::prelude::*;
 
 use crate::audio::Sample;
 use crate::input::{Input, Key, Mods};
-use crate::instrument::{Instrument, InstrumentKind};
+use crate::instrument::{Instrument, InstrumentKind, InstrumentUi};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
-use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind};
+use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind, PluginUi};
 use crate::project::{Id, MAX_PLUGINS, MAX_TRACKS, PluginSlot, Track, TrackSource};
 use crate::session::Session;
 
@@ -81,7 +81,6 @@ pub struct App {
     timeline: TimelineUi,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum TimelineScreen {
     Overview,
     MidiEditor,
@@ -97,15 +96,13 @@ struct TimelineUi {
     step_size: f32,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum TrackScreen {
     Overview,
-    Plugin,
+    Plugin(PluginUi),
     PluginSelector,
-    Instrument,
+    Instrument(InstrumentUi),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 struct TrackUi {
     screen: TrackScreen,
     active_plugin: usize,
@@ -189,7 +186,10 @@ impl App {
         if eng.recording {
             d.draw_rectangle_lines(1, 1, WIDTH - 2, HEIGHT - 2, Color::RED);
         }
-        if self.timeline.screen == TimelineScreen::Overview && !eng.playing && !eng.recording {
+        if matches!(self.timeline.screen, TimelineScreen::Overview)
+            && !eng.playing
+            && !eng.recording
+        {
             let beat = frames_to_beats(self.timeline.cursor, eng.bpm(), eng.sample_rate());
             let frame = &self.timeline.frame;
             let x = ((beat - frame.left()) / frame.width() * WIDTH as f32) as i32;
@@ -244,7 +244,7 @@ impl TimelineUi {
             Input::Press { .. } => self.pending.take(),
             _ => None,
         };
-        match (self.screen, input) {
+        match (&mut self.screen, input) {
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::D, Mods::None) if !eng.playing && operator.is_none() => {
                     self.pending = Some(Operator::Delete)
@@ -403,19 +403,18 @@ impl TimelineUi {
             ) => {
                 self.screen = TimelineScreen::Overview;
             }
-            (TimelineScreen::Track(mut track_ui), _) => {
+            (TimelineScreen::Track(track_ui), _) => {
                 let at = eng.active_track;
-                self.screen = match track_ui.handle_input(eng.track_mut(at), input) {
-                    true => TimelineScreen::Overview,
-                    false => TimelineScreen::Track(track_ui),
-                };
+                if track_ui.handle_input(eng.track_mut(at), input) {
+                    self.screen = TimelineScreen::Overview;
+                }
             }
             _ => {}
         }
     }
 
     fn render<D: RaylibDraw>(&mut self, d: &mut D, eng: &Session, icons: &Icons) {
-        match self.screen {
+        match &self.screen {
             TimelineScreen::Overview => {
                 d.draw_text("TIMELINE_OVERVIEW", 30, 30, 10, Color::LIGHTGRAY);
                 match self.pending {
@@ -625,14 +624,22 @@ impl TrackUi {
     }
 
     fn handle_input(&mut self, track: &mut Track, input: Input) -> bool {
-        match (self.screen, input) {
+        match (&mut self.screen, input) {
             (TrackScreen::Overview, Input::Press { key, .. }) => {
                 let plugin_count = track.plugins.len();
                 match key {
                     Key::Backspace => return true,
                     Key::A => self.screen = TrackScreen::PluginSelector,
-                    Key::S => self.screen = TrackScreen::Instrument,
-                    Key::Enter if plugin_count > 0 => self.screen = TrackScreen::Plugin,
+                    Key::S => {
+                        if let TrackSource::Instrument { instrument, .. } = &track.source {
+                            self.screen = TrackScreen::Instrument(instrument.new_ui());
+                        }
+                    }
+                    Key::Enter => {
+                        if let Some(slot) = track.plugins.get(self.active_plugin) {
+                            self.screen = TrackScreen::Plugin(slot.plugin.new_ui());
+                        }
+                    }
                     Key::H if self.active_plugin > 0 => self.active_plugin -= 1,
                     Key::L if plugin_count > 0 => {
                         self.active_plugin = (self.active_plugin + 1).min(plugin_count - 1);
@@ -640,9 +647,9 @@ impl TrackUi {
                     _ => {}
                 }
             }
-            (TrackScreen::Plugin, _) => {
+            (TrackScreen::Plugin(ui), _) => {
                 if let Some(slot) = track.plugins.get_mut(self.active_plugin)
-                    && let Action::GoBack = slot.plugin.handle_input(input)
+                    && let Action::GoBack = ui.handle_input(&mut slot.plugin, input)
                 {
                     self.screen = TrackScreen::Overview;
                 }
@@ -662,9 +669,9 @@ impl TrackUi {
                 }
                 _ => {}
             },
-            (TrackScreen::Instrument, _) => match &mut track.source {
+            (TrackScreen::Instrument(ui), _) => match &mut track.source {
                 TrackSource::Instrument { instrument, .. } => {
-                    if let Action::GoBack = instrument.handle_input(input) {
+                    if let Action::GoBack = ui.handle_input(instrument, input) {
                         self.screen = TrackScreen::Overview;
                     }
                 }
@@ -676,7 +683,7 @@ impl TrackUi {
     }
 
     fn render<D: RaylibDraw>(&self, track: &Track, d: &mut D, icons: &Icons, track_idx: usize) {
-        match self.screen {
+        match &self.screen {
             TrackScreen::Overview => {
                 d.draw_rectangle(0, 0, 32, 32, Color::RED);
                 draw_text_centered(d, &track_idx.to_string(), 16, 16, 8, Color::LIGHTGRAY);
@@ -711,9 +718,9 @@ impl TrackUi {
 
                 d.draw_text("TRACK", 30, 30, 10, Color::LIGHTGRAY);
             }
-            TrackScreen::Plugin => {
+            TrackScreen::Plugin(ui) => {
                 if let Some(slot) = track.plugins.get(self.active_plugin) {
-                    slot.plugin.render(d);
+                    ui.render(&slot.plugin, d);
                 }
             }
             TrackScreen::PluginSelector => {
@@ -728,9 +735,9 @@ impl TrackUi {
                     d.draw_text(tag.name(), 0, y, 5, color);
                 }
             }
-            TrackScreen::Instrument => {
+            TrackScreen::Instrument(ui) => {
                 if let TrackSource::Instrument { instrument, .. } = &track.source {
-                    instrument.render(d);
+                    ui.render(instrument, d);
                 }
             }
         }

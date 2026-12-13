@@ -34,9 +34,15 @@ impl PluginKind {
 
 #[derive(Clone)]
 pub enum Plugin {
-    Lpf(LpfPlugin, LpfPluginUi),
-    Delay(DelayPlugin, DelayPluginUi),
-    Flanger(FlangerPlugin, FlangerPluginUi),
+    Lpf(LpfPlugin),
+    Delay(DelayPlugin),
+    Flanger(FlangerPlugin),
+}
+
+pub enum PluginUi {
+    Lpf(LpfPluginUi),
+    Delay(DelayPluginUi),
+    Flanger(FlangerPluginUi),
 }
 
 pub enum PluginState {
@@ -48,9 +54,9 @@ pub enum PluginState {
 impl Plugin {
     pub fn new(kind: PluginKind) -> Self {
         match kind {
-            PluginKind::Lpf => Self::Lpf(LpfPlugin::new(), LpfPluginUi::new()),
-            PluginKind::Delay => Self::Delay(DelayPlugin::new(), DelayPluginUi::new()),
-            PluginKind::Flanger => Self::Flanger(FlangerPlugin::new(), FlangerPluginUi::new()),
+            PluginKind::Lpf => Self::Lpf(LpfPlugin::new()),
+            PluginKind::Delay => Self::Delay(DelayPlugin::new()),
+            PluginKind::Flanger => Self::Flanger(FlangerPlugin::new()),
         }
     }
 
@@ -64,36 +70,46 @@ impl Plugin {
 
     pub fn new_state(&self) -> PluginState {
         match self {
-            Self::Lpf(plugin, _) => PluginState::Lpf(plugin.new_state()),
-            Self::Delay(plugin, _) => PluginState::Delay(plugin.new_state()),
-            Self::Flanger(plugin, _) => PluginState::Flanger(plugin.new_state()),
+            Self::Lpf(plugin) => PluginState::Lpf(plugin.new_state()),
+            Self::Delay(plugin) => PluginState::Delay(plugin.new_state()),
+            Self::Flanger(plugin) => PluginState::Flanger(plugin.new_state()),
         }
     }
 
     pub fn process(&self, state: &mut PluginState, ctx: &Context, buf: &mut [Sample]) {
         match (self, state) {
-            (Self::Lpf(plugin, _), PluginState::Lpf(state)) => plugin.process(state, ctx, buf),
-            (Self::Delay(plugin, _), PluginState::Delay(state)) => plugin.process(state, ctx, buf),
-            (Self::Flanger(plugin, _), PluginState::Flanger(state)) => {
-                plugin.process(state, ctx, buf)
-            }
+            (Self::Lpf(plugin), PluginState::Lpf(state)) => plugin.process(state, ctx, buf),
+            (Self::Delay(plugin), PluginState::Delay(state)) => plugin.process(state, ctx, buf),
+            (Self::Flanger(plugin), PluginState::Flanger(state)) => plugin.process(state, ctx, buf),
             _ => unreachable!("a plugin's state is created from that plugin"),
         }
     }
 
-    pub fn handle_input(&mut self, input: Input) -> Action {
+    pub fn new_ui(&self) -> PluginUi {
         match self {
-            Self::Lpf(plugin, ui) => ui.handle_input(plugin, input),
-            Self::Delay(plugin, ui) => ui.handle_input(plugin, input),
-            Self::Flanger(plugin, ui) => ui.handle_input(plugin, input),
+            Self::Lpf(_) => PluginUi::Lpf(LpfPluginUi::new()),
+            Self::Delay(_) => PluginUi::Delay(DelayPluginUi::new()),
+            Self::Flanger(_) => PluginUi::Flanger(FlangerPluginUi::new()),
+        }
+    }
+}
+
+impl PluginUi {
+    pub fn handle_input(&mut self, plugin: &mut Plugin, input: Input) -> Action {
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.handle_input(plugin, input),
+            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.handle_input(plugin, input),
+            (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.handle_input(plugin, input),
+            _ => Action::GoBack,
         }
     }
 
-    pub fn render<D: RaylibDraw>(&self, d: &mut D) {
-        match self {
-            Self::Lpf(plugin, ui) => ui.render(plugin, d),
-            Self::Delay(plugin, ui) => ui.render(plugin, d),
-            Self::Flanger(plugin, ui) => ui.render(plugin, d),
+    pub fn render<D: RaylibDraw>(&self, plugin: &Plugin, d: &mut D) {
+        match (self, plugin) {
+            (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.render(plugin, d),
+            (Self::Delay(ui), Plugin::Delay(plugin)) => ui.render(plugin, d),
+            (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.render(plugin, d),
+            _ => {}
         }
     }
 }
