@@ -162,14 +162,22 @@ impl App {
                 Input::Turn { .. } => self.timeline.handle_input(input, eng),
             },
             Mode::Normal => match input {
-                Input::Press {
-                    key: Key::U,
-                    mods: Mods::None,
-                } => eng.undo(),
-                Input::Press {
-                    key: Key::U,
-                    mods: Mods::Shift,
-                } => eng.redo(),
+                Input::Press { key: Key::U, mods } => {
+                    match mods {
+                        Mods::Shift => eng.redo(),
+                        _ => eng.undo(),
+                    }
+                    if let TimelineScreen::Track(track_ui) = &mut self.timeline.screen
+                        && let TrackScreen::Plugin(_) = track_ui.screen
+                        && eng
+                            .track(eng.active_track)
+                            .plugins
+                            .get(track_ui.active_plugin)
+                            .is_none()
+                    {
+                        track_ui.screen = TrackScreen::Overview;
+                    }
+                }
                 Input::Press { key: Key::I, .. } => {
                     self.timeline.pending = None;
                     self.mode = Mode::Insert;
