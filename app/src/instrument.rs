@@ -11,7 +11,7 @@ use crate::ui::Action;
 use juno::{Juno, JunoState, JunoUi};
 use sampler::{Sampler, SamplerState, SamplerUi};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum InstrumentKind {
     Juno,
     Sampler,
@@ -49,6 +49,13 @@ impl Instrument {
         match kind {
             InstrumentKind::Juno => Self::Juno(Juno::new()),
             InstrumentKind::Sampler => Self::Sampler(Sampler::default()),
+        }
+    }
+
+    pub fn kind(&self) -> InstrumentKind {
+        match self {
+            Self::Juno(_) => InstrumentKind::Juno,
+            Self::Sampler(_) => InstrumentKind::Sampler,
         }
     }
 

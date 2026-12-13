@@ -714,7 +714,9 @@ impl TrackUi {
                 Key::K if *index > 0 => *index -= 1,
                 Key::J if *index + 1 < INSTRUMENT_LIST.len() => *index += 1,
                 Key::Enter => {
-                    if let TrackSource::Instrument { instrument, .. } = &mut track.source {
+                    if let TrackSource::Instrument { instrument, .. } = &mut track.source
+                        && instrument.kind() != INSTRUMENT_LIST[*index]
+                    {
                         *instrument = Instrument::new(INSTRUMENT_LIST[*index]);
                     }
                     self.screen = TrackScreen::Overview;
