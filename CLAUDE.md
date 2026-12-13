@@ -47,3 +47,14 @@ Can also do multiple like [bug, app]
 # Philosophy
 The desktop emulates the hw app, not the other way around.
 Design around what the hardware does and then map desktop keys onto them
+
+It's often a good idea to see what tracktion_engine does
+
+# Slow and steady development rules xD
+1. At most 2 PRs open. Nothing new starts until one lands.
+2. One agent writes, the others only review. No racing two agents unless you ask for it.
+3. Every PR starts with one line in plain English, like "two overlapping C's now both play", and you try it in the app before merging.
+4. No new tools or test systems without a clear reason. That's how proptest, mutants and flamegraph CI piled up.
+5. When you come back, I give a 3-line status: what's open, what's waiting on you, and what's next.
+
+In the past the relationhsip worked because it was one feature, one PR, you tried it, merge. These rules just get back to that.
