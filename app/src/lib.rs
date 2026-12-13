@@ -246,6 +246,10 @@ mod tests {
         session.set_playhead(2000);
         engine.process_block(&mut out);
         assert!(out.iter().all(|sample| *sample == 1.0), "seek into note");
+
+        session.set_playhead(4096);
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| *sample == 0.0), "seek to note end");
     }
 
     #[test]
