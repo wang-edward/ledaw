@@ -8,7 +8,7 @@ use crate::instrument::{Instrument, InstrumentKind};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
 use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind};
-use crate::project::{Id, MAX_PLUGINS, MAX_TRACKS, MidiClip, PluginSlot, Track, TrackSource};
+use crate::project::{Id, MAX_PLUGINS, MAX_TRACKS, PluginSlot, Track, TrackSource};
 use crate::session::Session;
 
 pub enum Action {
@@ -114,10 +114,6 @@ pub(crate) struct TrackUi {
 
 const HEADER_HEIGHT: i32 = 12;
 const ROW_HEIGHT: i32 = 28;
-
-fn clip_notes(clip: &MidiClip) -> impl Iterator<Item = &midi::Note> {
-    clip.notes.iter().filter(|note| note.start < clip.length)
-}
 
 impl App {
     pub fn new(session: Session, icons: Icons) -> Self {
@@ -477,36 +473,29 @@ impl TimelineUi {
                     let row_y = i as i32 * ROW_HEIGHT + HEADER_HEIGHT;
                     d.draw_rectangle_lines(0, row_y, WIDTH, ROW_HEIGHT, Color::DARKGRAY);
 
-                    let source = &eng.track(i).source;
-                    let recording = eng.is_recording_track(i);
-                    let mut low = u8::MAX;
-                    let mut high = u8::MIN;
+                    let mut low = u8::MAX as i32;
+                    let mut high = 0;
                     let mut include = |pitch: u8| {
-                        low = low.min(pitch);
-                        high = high.max(pitch);
+                        low = low.min(pitch as i32);
+                        high = high.max(pitch as i32);
                     };
-                    if let TrackSource::Instrument { clips, .. } = source {
-                        for note in clips.iter().flat_map(clip_notes) {
-                            include(note.note);
+                    if let TrackSource::Instrument { clips, .. } = &eng.track(i).source {
+                        for clip in clips {
+                            for note in clip.notes.iter().filter(|n| n.start < clip.length) {
+                                include(note.note);
+                            }
                         }
                     }
-                    if recording {
+                    if eng.is_recording_track(i) {
                         for note in eng.recording_preview_notes() {
                             include(note.note);
                         }
                     }
-                    let note_y = |pitch: u8| {
-                        let height = ROW_HEIGHT - 4;
-                        let span = i32::from(high - low);
-                        let slot = if span < height {
-                            height - 1 - i32::from(pitch - low)
-                        } else {
-                            i32::from(high - pitch) * (height - 1) / span
-                        };
-                        row_y + 2 + slot
-                    };
+                    let steps = ROW_HEIGHT - 5;
+                    let top = high.max(low + steps);
+                    let note_y = |pitch: u8| row_y + 2 + (top - pitch as i32) * steps / (top - low);
 
-                    match source {
+                    match &eng.track(i).source {
                         TrackSource::Instrument { clips, .. } => {
                             for clip in clips {
                                 let Some((x1, x2)) =
@@ -528,7 +517,10 @@ impl TimelineUi {
                                     ROW_HEIGHT - 2,
                                     Color::DARKGREEN,
                                 );
-                                for note in clip_notes(clip) {
+                                for note in &clip.notes {
+                                    if note.start >= clip.length {
+                                        continue;
+                                    }
                                     let Some((x1, x2)) = visible_span(
                                         clip.start + note.start,
                                         clip.start + note.end.min(clip.length),
@@ -572,7 +564,9 @@ impl TimelineUi {
                         }
                     }
 
-                    if recording && let TrackSource::Audio { .. } = source {
+                    if eng.is_recording_track(i)
+                        && let TrackSource::Audio { .. } = eng.track(i).source
+                    {
                         let (start, samples, sample_rate) = eng.recording_preview_audio();
                         let ratio = sample_rate / eng.sample_rate();
                         let end = start + (samples.len() as f32 / ratio) as midi::Frame;
@@ -592,7 +586,7 @@ impl TimelineUi {
                         }
                     }
 
-                    if recording {
+                    if eng.is_recording_track(i) {
                         for note in eng.recording_preview_notes() {
                             let Some((x1, x2)) = visible_span(note.start, note.end) else {
                                 continue;
