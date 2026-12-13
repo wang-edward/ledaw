@@ -18,8 +18,13 @@ pub enum InstrumentKind {
 
 #[derive(Clone)]
 pub enum Instrument {
-    Juno(Juno, JunoUi),
-    Sampler(Sampler, SamplerUi),
+    Juno(Juno),
+    Sampler(Sampler),
+}
+
+pub enum InstrumentUi {
+    Juno(JunoUi),
+    Sampler(SamplerUi),
 }
 
 pub enum InstrumentState {
@@ -30,39 +35,50 @@ pub enum InstrumentState {
 impl Instrument {
     pub fn new(kind: InstrumentKind) -> Self {
         match kind {
-            InstrumentKind::Juno => Self::Juno(Juno::new(), JunoUi::new()),
-            InstrumentKind::Sampler => Self::Sampler(Sampler::default(), SamplerUi::new()),
+            InstrumentKind::Juno => Self::Juno(Juno::new()),
+            InstrumentKind::Sampler => Self::Sampler(Sampler::default()),
         }
     }
 
     pub fn new_state(&self) -> InstrumentState {
         match self {
-            Self::Juno(juno, _) => InstrumentState::Juno(juno.new_state()),
-            Self::Sampler(sampler, _) => InstrumentState::Sampler(sampler.new_state()),
+            Self::Juno(juno) => InstrumentState::Juno(juno.new_state()),
+            Self::Sampler(sampler) => InstrumentState::Sampler(sampler.new_state()),
         }
     }
 
     pub fn process(&self, state: &mut InstrumentState, ctx: &Context, out: &mut [Sample]) {
         match (self, state) {
-            (Self::Juno(juno, _), InstrumentState::Juno(state)) => juno.process(state, ctx, out),
-            (Self::Sampler(sampler, _), InstrumentState::Sampler(state)) => {
+            (Self::Juno(juno), InstrumentState::Juno(state)) => juno.process(state, ctx, out),
+            (Self::Sampler(sampler), InstrumentState::Sampler(state)) => {
                 sampler.process(state, ctx, out)
             }
             _ => unreachable!("an instrument's state is created from that instrument"),
         }
     }
 
-    pub fn handle_input(&mut self, input: Input) -> Action {
+    pub fn new_ui(&self) -> InstrumentUi {
         match self {
-            Self::Juno(juno, ui) => ui.handle_input(juno, input),
-            Self::Sampler(sampler, ui) => ui.handle_input(sampler, input),
+            Self::Juno(_) => InstrumentUi::Juno(JunoUi::new()),
+            Self::Sampler(_) => InstrumentUi::Sampler(SamplerUi::new()),
+        }
+    }
+}
+
+impl InstrumentUi {
+    pub fn handle_input(&mut self, instrument: &mut Instrument, input: Input) -> Action {
+        match (self, instrument) {
+            (Self::Juno(ui), Instrument::Juno(juno)) => ui.handle_input(juno, input),
+            (Self::Sampler(ui), Instrument::Sampler(sampler)) => ui.handle_input(sampler, input),
+            _ => Action::GoBack,
         }
     }
 
-    pub fn render<D: RaylibDraw>(&self, d: &mut D) {
-        match self {
-            Self::Juno(juno, ui) => ui.render(juno, d),
-            Self::Sampler(sampler, ui) => ui.render(sampler, d),
+    pub fn render<D: RaylibDraw>(&self, instrument: &Instrument, d: &mut D) {
+        match (self, instrument) {
+            (Self::Juno(ui), Instrument::Juno(juno)) => ui.render(juno, d),
+            (Self::Sampler(ui), Instrument::Sampler(sampler)) => ui.render(sampler, d),
+            _ => {}
         }
     }
 }

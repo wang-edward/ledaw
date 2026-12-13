@@ -143,7 +143,6 @@ mod tests {
 
     #[test]
     fn clip_notes_are_sample_accurate() {
-        use crate::instrument::sampler::SamplerUi;
         use crate::midi::Note;
 
         let sampler = Sampler::new(AudioBuffer {
@@ -151,7 +150,7 @@ mod tests {
             sample_rate: SR,
         });
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+            instrument: Instrument::Sampler(sampler),
             clips: vec![MidiClip {
                 start: 0,
                 length: BLOCK as u64,
@@ -174,7 +173,6 @@ mod tests {
 
     #[test]
     fn overlapping_notes_retrigger() {
-        use crate::instrument::sampler::SamplerUi;
         use crate::midi::Note;
 
         let sampler = Sampler::new(AudioBuffer {
@@ -182,7 +180,7 @@ mod tests {
             sample_rate: SR,
         });
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+            instrument: Instrument::Sampler(sampler),
             clips: vec![MidiClip {
                 start: 0,
                 length: 1024,
@@ -213,7 +211,6 @@ mod tests {
 
     #[test]
     fn seeking_chases_notes() {
-        use crate::instrument::sampler::SamplerUi;
         use crate::midi::Note;
 
         let sampler = Sampler::new(AudioBuffer {
@@ -221,7 +218,7 @@ mod tests {
             sample_rate: SR,
         });
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
-            instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+            instrument: Instrument::Sampler(sampler),
             clips: vec![MidiClip {
                 start: 0,
                 length: 4096,

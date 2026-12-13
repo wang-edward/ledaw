@@ -121,7 +121,8 @@ impl SamplerUi {
         // TODO do something better on hardware
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/samples");
         let files = std::fs::read_dir(dir)
-            .unwrap()
+            .into_iter()
+            .flatten()
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|ext| ext == "wav"))
