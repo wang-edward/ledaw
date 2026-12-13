@@ -173,6 +173,82 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_notes_retrigger() {
+        use crate::instrument::sampler::SamplerUi;
+        use crate::midi::Note;
+
+        let sampler = Sampler::new(AudioBuffer {
+            samples: vec![1.0; BLOCK * 8],
+            sample_rate: SR,
+        });
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+            instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+            clips: vec![MidiClip {
+                start: 0,
+                length: 1024,
+                notes: vec![
+                    Note {
+                        start: 0,
+                        end: 512,
+                        note: 60,
+                    },
+                    Note {
+                        start: 256,
+                        end: 768,
+                        note: 60,
+                    },
+                ],
+            }],
+        })]);
+        session.toggle_play();
+
+        let mut out = vec![0.0; 1024];
+        for block in out.chunks_mut(BLOCK) {
+            engine.process_block(block);
+        }
+
+        assert!(out[..768].iter().all(|sample| *sample == 1.0));
+        assert!(out[768..].iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn seeking_chases_notes() {
+        use crate::instrument::sampler::SamplerUi;
+        use crate::midi::Note;
+
+        let sampler = Sampler::new(AudioBuffer {
+            samples: vec![1.0; BLOCK * 8],
+            sample_rate: SR,
+        });
+        let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+            instrument: Instrument::Sampler(sampler, SamplerUi::new()),
+            clips: vec![MidiClip {
+                start: 0,
+                length: 4096,
+                notes: vec![Note {
+                    start: 0,
+                    end: 4096,
+                    note: 60,
+                }],
+            }],
+        })]);
+        let mut out = vec![0.0; BLOCK];
+
+        session.set_playhead(1000);
+        session.toggle_play();
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| *sample == 1.0), "play mid-note");
+
+        session.set_playhead(10_000);
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| *sample == 0.0), "seek past note");
+
+        session.set_playhead(2000);
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| *sample == 1.0), "seek into note");
+    }
+
+    #[test]
     fn audio_clip_plays_only_while_transport_runs() {
         let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/perfect.wav"));
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Audio {
