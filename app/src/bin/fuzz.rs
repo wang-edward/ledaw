@@ -11,7 +11,6 @@ use ledaw::project::{AudioClip, MidiClip, Project, Track, TrackSource};
 use ledaw::session::Session;
 use ledaw::ui::{App, Icons};
 
-/// SplitMix64. No `rand` dependency, seedable for reproducible runs.
 struct Rng(u64);
 
 impl Rng {
@@ -121,8 +120,6 @@ fn main() {
         };
         engine.process_block(&mut vec![0.0; frames]);
 
-        // draw UI into the offscreen target (texture mode directly on rl,
-        // skipping begin_drawing/end_drawing so we don't get fps-capped)
         {
             let mut td = rl.begin_texture_mode(&thread, &mut target);
             td.clear_background(Color::BLACK);

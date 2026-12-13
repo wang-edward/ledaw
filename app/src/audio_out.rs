@@ -1,7 +1,3 @@
-//! Desktop audio output via cpal. Replaces the libsoundio callback from `main.zig`.
-//! The engine renders mono; we fan it out to every output channel (matching the Zig
-//! behavior of copying the mono block to all channels).
-
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 use crate::engine::Engine;
@@ -11,7 +7,6 @@ pub struct AudioOut {
     pub sample_rate: f32,
 }
 
-/// The default output device's sample rate — create the `Engine` with this.
 pub fn default_output_sample_rate() -> Result<f32, Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
@@ -20,7 +15,6 @@ pub fn default_output_sample_rate() -> Result<f32, Box<dyn std::error::Error>> {
     Ok(device.default_output_config()?.sample_rate().0 as f32)
 }
 
-/// Start streaming `engine` to the default output device.
 pub fn start(mut engine: Engine) -> Result<AudioOut, Box<dyn std::error::Error>> {
     let host = cpal::default_host();
     let device = host
@@ -32,7 +26,7 @@ pub fn start(mut engine: Engine) -> Result<AudioOut, Box<dyn std::error::Error>>
     let config: cpal::StreamConfig = supported.into();
 
     let err_fn = |e| eprintln!("audio stream error: {e}");
-    let mut mono: Vec<f32> = Vec::new(); // reused across callbacks, never reallocs once warm
+    let mut mono: Vec<f32> = Vec::new();
 
     let stream = device.build_output_stream(
         &config,

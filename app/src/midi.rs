@@ -1,5 +1,3 @@
-//! Port of `midi.zig`.
-
 pub type Frame = u64;
 
 #[derive(Clone, Copy, PartialEq, Debug)]

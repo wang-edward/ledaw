@@ -1,4 +1,3 @@
-//! DSP primitives used by the fixed, owned signal chain.
 use std::path::Path;
 
 pub type Sample = f32;
@@ -243,9 +242,9 @@ pub struct LpfState {
 
 #[derive(Clone, PartialEq)]
 pub struct Delay {
-    pub delay_time: Param, // seconds
+    pub delay_time: Param,
     pub feedback: Param,
-    pub mix: Param, // [0, 1]
+    pub mix: Param,
 }
 
 impl Delay {
