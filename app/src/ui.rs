@@ -472,6 +472,29 @@ impl TimelineUi {
                 for i in 0..num_rows {
                     let row_y = i as i32 * ROW_HEIGHT + HEADER_HEIGHT;
                     d.draw_rectangle_lines(0, row_y, WIDTH, ROW_HEIGHT, Color::DARKGRAY);
+
+                    let mut low = u8::MAX as i32;
+                    let mut high = 0;
+                    let mut include = |pitch: u8| {
+                        low = low.min(pitch as i32);
+                        high = high.max(pitch as i32);
+                    };
+                    if let TrackSource::Instrument { clips, .. } = &eng.track(i).source {
+                        for clip in clips {
+                            for note in clip.notes.iter().filter(|n| n.start < clip.length) {
+                                include(note.note);
+                            }
+                        }
+                    }
+                    if eng.is_recording_track(i) {
+                        for note in eng.recording_preview_notes() {
+                            include(note.note);
+                        }
+                    }
+                    let steps = ROW_HEIGHT - 5;
+                    let top = high.max(low + steps);
+                    let note_y = |pitch: u8| row_y + 2 + (top - pitch as i32) * steps / (top - low);
+
                     match &eng.track(i).source {
                         TrackSource::Instrument { clips, .. } => {
                             for clip in clips {
@@ -504,8 +527,7 @@ impl TimelineUi {
                                     ) else {
                                         continue;
                                     };
-                                    let slot = 23 - (note.note % 24) as i32;
-                                    let ny = row_y + 2 + slot;
+                                    let ny = note_y(note.note);
                                     d.draw_line(x1, ny, x2, ny, Color::GREEN);
                                 }
                             }
@@ -569,8 +591,7 @@ impl TimelineUi {
                             let Some((x1, x2)) = visible_span(note.start, note.end) else {
                                 continue;
                             };
-                            let slot = 23 - (note.note % 24) as i32;
-                            let ny = row_y + 2 + slot;
+                            let ny = note_y(note.note);
                             d.draw_line(x1, ny, x2, ny, Color::RED);
                         }
                     }
