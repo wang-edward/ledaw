@@ -5,6 +5,7 @@ use raylib::prelude::*;
 
 use crate::audio::{AudioBuffer, Context, Sample};
 use crate::input::{Input, Key};
+use crate::interface::draw_list;
 use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
@@ -167,20 +168,13 @@ impl SamplerUi {
                 d.draw_text("OVERVIEW", 0, 0, 10, Color::WHITE);
             }
             SamplerScreen::Picker => {
-                for (i, path) in self.files.iter().enumerate() {
-                    let y = i as i32 * 16;
-
-                    let color = if i == self.selector_index {
-                        Color::RED
-                    } else {
-                        Color::BLUE
-                    };
-
-                    let name = path.file_name().unwrap().to_string_lossy();
-
-                    d.draw_rectangle(0, y, 128, 16, Color::DARKGRAY);
-                    d.draw_text(&name, 0, y, 5, color);
-                }
+                draw_list(
+                    d,
+                    self.files
+                        .iter()
+                        .map(|path| path.file_name().unwrap().to_string_lossy()),
+                    self.selector_index,
+                );
             }
         }
     }
