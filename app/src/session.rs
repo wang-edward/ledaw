@@ -97,8 +97,12 @@ impl Session {
         }
     }
 
-    pub fn undo(&mut self) {
-        if !self.playing && self.cursor > 0 {
+    pub fn history_cursor(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn undo(&mut self, floor: usize) {
+        if !self.playing && self.cursor > floor {
             self.cursor -= 1;
             self.restore();
         }

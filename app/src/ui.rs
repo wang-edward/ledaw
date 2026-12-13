@@ -98,12 +98,13 @@ struct TimelineUi {
 
 enum TrackScreen {
     Overview,
-    Plugin(PluginUi),
+    Plugin { opened_at: usize, ui: PluginUi },
     PluginSelector,
-    Instrument(InstrumentUi),
+    Instrument { opened_at: usize, ui: InstrumentUi },
 }
 
 struct TrackUi {
+    opened_at: usize,
     screen: TrackScreen,
     active_plugin: usize,
     selector_index: usize,
@@ -162,22 +163,6 @@ impl App {
                 Input::Turn { .. } => self.timeline.handle_input(input, eng),
             },
             Mode::Normal => match input {
-                Input::Press { key: Key::U, mods } => {
-                    match mods {
-                        Mods::Shift => eng.redo(),
-                        _ => eng.undo(),
-                    }
-                    if let TimelineScreen::Track(track_ui) = &mut self.timeline.screen
-                        && let TrackScreen::Plugin(_) = track_ui.screen
-                        && eng
-                            .track(eng.active_track)
-                            .plugins
-                            .get(track_ui.active_plugin)
-                            .is_none()
-                    {
-                        track_ui.screen = TrackScreen::Overview;
-                    }
-                }
                 Input::Press { key: Key::I, .. } => {
                     self.timeline.pending = None;
                     self.mode = Mode::Insert;
@@ -264,6 +249,30 @@ impl TimelineUi {
             _ => None,
         };
         match (&mut self.screen, input) {
+            (
+                screen,
+                Input::Press {
+                    key: Key::U,
+                    mods: Mods::None,
+                },
+            ) => {
+                let floor = match screen {
+                    TimelineScreen::Track(track_ui) => match &track_ui.screen {
+                        TrackScreen::Plugin { opened_at, .. }
+                        | TrackScreen::Instrument { opened_at, .. } => *opened_at,
+                        _ => track_ui.opened_at,
+                    },
+                    _ => 0,
+                };
+                eng.undo(floor);
+            }
+            (
+                _,
+                Input::Press {
+                    key: Key::U,
+                    mods: Mods::Shift,
+                },
+            ) => eng.redo(),
             (TimelineScreen::Overview, Input::Press { key, mods }) => match (key, mods) {
                 (Key::D, Mods::None) if !eng.playing && operator.is_none() => {
                     self.pending = Some(Operator::Delete)
@@ -283,7 +292,9 @@ impl TimelineUi {
                     }
                 }
                 (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
-                (Key::Enter, _) => self.screen = TimelineScreen::Track(TrackUi::new()),
+                (Key::Enter, _) => {
+                    self.screen = TimelineScreen::Track(TrackUi::new(eng.history_cursor()))
+                }
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {
                     let mut destination = None;
@@ -424,7 +435,7 @@ impl TimelineUi {
             }
             (TimelineScreen::Track(track_ui), _) => {
                 let at = eng.active_track;
-                if track_ui.handle_input(eng.track_mut(at), input) {
+                if track_ui.handle_input(eng.history_cursor(), eng.track_mut(at), input) {
                     self.screen = TimelineScreen::Overview;
                 }
             }
@@ -634,15 +645,16 @@ impl TimelineUi {
 }
 
 impl TrackUi {
-    fn new() -> Self {
+    fn new(opened_at: usize) -> Self {
         Self {
+            opened_at,
             screen: TrackScreen::Overview,
             active_plugin: 0,
             selector_index: 0,
         }
     }
 
-    fn handle_input(&mut self, track: &mut Track, input: Input) -> bool {
+    fn handle_input(&mut self, history_cursor: usize, track: &mut Track, input: Input) -> bool {
         match (&mut self.screen, input) {
             (TrackScreen::Overview, Input::Press { key, .. }) => {
                 let plugin_count = track.plugins.len();
@@ -651,12 +663,18 @@ impl TrackUi {
                     Key::A => self.screen = TrackScreen::PluginSelector,
                     Key::S => {
                         if let TrackSource::Instrument { instrument, .. } = &track.source {
-                            self.screen = TrackScreen::Instrument(instrument.new_ui());
+                            self.screen = TrackScreen::Instrument {
+                                opened_at: history_cursor,
+                                ui: instrument.new_ui(),
+                            };
                         }
                     }
                     Key::Enter => {
                         if let Some(slot) = track.plugins.get(self.active_plugin) {
-                            self.screen = TrackScreen::Plugin(slot.plugin.new_ui());
+                            self.screen = TrackScreen::Plugin {
+                                opened_at: history_cursor,
+                                ui: slot.plugin.new_ui(),
+                            };
                         }
                     }
                     Key::H if self.active_plugin > 0 => self.active_plugin -= 1,
@@ -666,7 +684,7 @@ impl TrackUi {
                     _ => {}
                 }
             }
-            (TrackScreen::Plugin(ui), _) => {
+            (TrackScreen::Plugin { ui, .. }, _) => {
                 if let Some(slot) = track.plugins.get_mut(self.active_plugin)
                     && let Action::GoBack = ui.handle_input(&mut slot.plugin, input)
                 {
@@ -688,7 +706,7 @@ impl TrackUi {
                 }
                 _ => {}
             },
-            (TrackScreen::Instrument(ui), _) => match &mut track.source {
+            (TrackScreen::Instrument { ui, .. }, _) => match &mut track.source {
                 TrackSource::Instrument { instrument, .. } => {
                     if let Action::GoBack = ui.handle_input(instrument, input) {
                         self.screen = TrackScreen::Overview;
@@ -737,7 +755,7 @@ impl TrackUi {
 
                 d.draw_text("TRACK", 30, 30, 10, Color::LIGHTGRAY);
             }
-            TrackScreen::Plugin(ui) => {
+            TrackScreen::Plugin { ui, .. } => {
                 if let Some(slot) = track.plugins.get(self.active_plugin) {
                     ui.render(&slot.plugin, d);
                 }
@@ -754,7 +772,7 @@ impl TrackUi {
                     d.draw_text(tag.name(), 0, y, 5, color);
                 }
             }
-            TrackScreen::Instrument(ui) => {
+            TrackScreen::Instrument { ui, .. } => {
                 if let TrackSource::Instrument { instrument, .. } = &track.source {
                     ui.render(instrument, d);
                 }
