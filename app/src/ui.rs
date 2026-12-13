@@ -85,7 +85,7 @@ pub struct App {
 enum TimelineScreen {
     Overview,
     MidiEditor,
-    Track,
+    Track(TrackUi),
 }
 
 struct TimelineUi {
@@ -95,7 +95,6 @@ struct TimelineUi {
     cursor: midi::Frame,
     pending: Option<Operator>,
     step_size: f32,
-    track: TrackUi,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,6 +105,7 @@ enum TrackScreen {
     Instrument,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct TrackUi {
     screen: TrackScreen,
     active_plugin: usize,
@@ -212,7 +212,6 @@ impl TimelineUi {
             cursor: 0,
             pending: None,
             step_size: 4.0,
-            track: TrackUi::new(),
         }
     }
 
@@ -265,10 +264,7 @@ impl TimelineUi {
                     }
                 }
                 (Key::P, Mods::None) if !eng.playing => eng.paste(self.cursor),
-                (Key::Enter, _) => {
-                    self.track = TrackUi::new();
-                    self.screen = TimelineScreen::Track;
-                }
+                (Key::Enter, _) => self.screen = TimelineScreen::Track(TrackUi::new()),
                 (Key::M, _) => self.screen = TimelineScreen::MidiEditor,
                 (Key::W | Key::B | Key::E, _) if !eng.playing => {
                     let mut destination = None;
@@ -407,11 +403,12 @@ impl TimelineUi {
             ) => {
                 self.screen = TimelineScreen::Overview;
             }
-            (TimelineScreen::Track, _) => {
+            (TimelineScreen::Track(mut track_ui), _) => {
                 let at = eng.active_track;
-                if self.track.handle_input(eng.track_mut(at), input) {
-                    self.screen = TimelineScreen::Overview;
-                }
+                self.screen = match track_ui.handle_input(eng.track_mut(at), input) {
+                    true => TimelineScreen::Overview,
+                    false => TimelineScreen::Track(track_ui),
+                };
             }
             _ => {}
         }
@@ -610,9 +607,9 @@ impl TimelineUi {
             TimelineScreen::MidiEditor => {
                 d.draw_text("MIDI_EDITOR", 30, 30, 10, Color::LIGHTGRAY);
             }
-            TimelineScreen::Track => {
+            TimelineScreen::Track(track_ui) => {
                 let at = eng.active_track;
-                self.track.render(eng.track(at), d, icons, at);
+                track_ui.render(eng.track(at), d, icons, at);
             }
         }
     }
