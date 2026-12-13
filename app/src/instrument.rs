@@ -16,7 +16,7 @@ pub enum InstrumentKind {
     Sampler,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum Instrument {
     Juno(Juno),
     Sampler(Sampler),

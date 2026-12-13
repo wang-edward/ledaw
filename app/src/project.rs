@@ -20,20 +20,20 @@ impl Id {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Project {
     pub bpm: f32,
     pub tracks: Vec<Track>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Track {
     pub id: Id,
     pub source: TrackSource,
     pub plugins: Vec<PluginSlot>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub enum TrackSource {
     Instrument {
         instrument: Instrument,
@@ -44,20 +44,20 @@ pub enum TrackSource {
     },
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct PluginSlot {
     pub id: Id,
     pub plugin: Plugin,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct MidiClip {
     pub start: Frame,
     pub length: Frame,
     pub notes: Vec<Note>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct AudioClip {
     pub(crate) start: Frame,
     pub(crate) audio: Arc<AudioBuffer>,

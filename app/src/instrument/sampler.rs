@@ -9,7 +9,7 @@ use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Sampler {
     sample: Arc<AudioBuffer>,
     root_note: u8,

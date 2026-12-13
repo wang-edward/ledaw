@@ -23,7 +23,7 @@ struct Voice {
     note_state: NoteState,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Juno {
     pub cutoff: f32,
 }

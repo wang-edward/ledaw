@@ -15,6 +15,7 @@ pub struct InputBuffer {
 
 pub struct Session {
     pub project: Project,
+    published: Project,
     sample_rate: f32,
     pub playing: bool,
     pub recording: bool,
@@ -43,6 +44,7 @@ impl Session {
         let playhead = Arc::new(AtomicU64::new(0));
         let engine = Engine::new(sample_rate, project.clone(), receiver, playhead.clone());
         let session = Self {
+            published: project.clone(),
             project,
             sample_rate,
             playing: false,
@@ -69,8 +71,11 @@ impl Session {
         self.input.clone()
     }
 
-    pub fn publish(&self) {
-        self.send(Message::Project(self.project.clone()));
+    pub fn publish(&mut self) {
+        if self.project != self.published {
+            self.published = self.project.clone();
+            self.send(Message::Project(self.project.clone()));
+        }
     }
 
     fn send(&self, message: Message) {
