@@ -9,16 +9,10 @@ use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Sampler {
     sample: Arc<AudioBuffer>,
     root_note: u8,
-}
-
-impl PartialEq for Sampler {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.sample, &other.sample) && self.root_note == other.root_note
-    }
 }
 
 pub struct SamplerState {

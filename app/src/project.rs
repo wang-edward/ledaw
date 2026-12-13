@@ -57,19 +57,11 @@ pub struct MidiClip {
     pub notes: Vec<Note>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct AudioClip {
     pub(crate) start: Frame,
     pub(crate) audio: Arc<AudioBuffer>,
     pub(crate) source_frames: Option<Range<Frame>>,
-}
-
-impl PartialEq for AudioClip {
-    fn eq(&self, other: &Self) -> bool {
-        self.start == other.start
-            && Arc::ptr_eq(&self.audio, &other.audio)
-            && self.source_frames == other.source_frames
-    }
 }
 
 impl Track {

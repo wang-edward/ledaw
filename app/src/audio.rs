@@ -14,6 +14,12 @@ pub struct AudioBuffer {
     pub sample_rate: f32,
 }
 
+impl PartialEq for AudioBuffer {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+
 impl AudioBuffer {
     pub fn load_wav(path: impl AsRef<Path>) -> std::io::Result<Self> {
         Ok(Self::decode_wav(&std::fs::read(path)?))
