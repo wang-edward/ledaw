@@ -162,6 +162,14 @@ impl App {
                 Input::Turn { .. } => self.timeline.handle_input(input, eng),
             },
             Mode::Normal => match input {
+                Input::Press {
+                    key: Key::U,
+                    mods: Mods::None,
+                } => eng.undo(),
+                Input::Press {
+                    key: Key::U,
+                    mods: Mods::Shift,
+                } => eng.redo(),
                 Input::Press { key: Key::I, .. } => {
                     self.timeline.pending = None;
                     self.mode = Mode::Insert;
@@ -172,7 +180,10 @@ impl App {
                 Input::Release { .. } => {}
             },
         }
-        self.session.publish();
+        self.session.publish(match input {
+            Input::Turn { knob, .. } => Some(knob),
+            _ => None,
+        });
     }
 
     pub fn render<D: RaylibDraw>(&mut self, d: &mut D) {

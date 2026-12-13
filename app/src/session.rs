@@ -8,6 +8,8 @@ use crate::engine::{Engine, Message};
 use crate::midi::{Frame, Note};
 use crate::project::{AudioClip, MAX_TRACKS, MidiClip, Project, Track, TrackSource};
 
+const UNDO_STEPS: usize = 32;
+
 pub struct InputBuffer {
     pub samples: Vec<Sample>,
     pub sample_rate: f32,
@@ -15,7 +17,9 @@ pub struct InputBuffer {
 
 pub struct Session {
     pub project: Project,
-    published: Project,
+    history: Vec<Project>,
+    cursor: usize,
+    turning: Option<usize>,
     sample_rate: f32,
     pub playing: bool,
     pub recording: bool,
@@ -44,7 +48,9 @@ impl Session {
         let playhead = Arc::new(AtomicU64::new(0));
         let engine = Engine::new(sample_rate, project.clone(), receiver, playhead.clone());
         let session = Self {
-            published: project.clone(),
+            history: vec![project.clone()],
+            cursor: 0,
+            turning: None,
             project,
             sample_rate,
             playing: false,
@@ -71,11 +77,45 @@ impl Session {
         self.input.clone()
     }
 
-    pub fn publish(&mut self) {
-        if self.project != self.published {
-            self.published = self.project.clone();
+    pub fn publish(&mut self, turning: Option<usize>) {
+        if self.project != self.history[self.cursor] {
+            self.history.truncate(self.cursor + 1);
+            match turning.is_some() && turning == self.turning {
+                true => self.history[self.cursor] = self.project.clone(),
+                false => {
+                    self.history.push(self.project.clone());
+                    if self.history.len() > UNDO_STEPS + 1 {
+                        self.history.remove(0);
+                    }
+                    self.cursor = self.history.len() - 1;
+                }
+            }
+            self.turning = turning;
             self.send(Message::Project(self.project.clone()));
+        } else if turning != self.turning {
+            self.turning = None;
         }
+    }
+
+    pub fn undo(&mut self) {
+        if !self.playing && self.cursor > 0 {
+            self.cursor -= 1;
+            self.restore();
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if !self.playing && self.cursor + 1 < self.history.len() {
+            self.cursor += 1;
+            self.restore();
+        }
+    }
+
+    fn restore(&mut self) {
+        self.project = self.history[self.cursor].clone();
+        self.turning = None;
+        self.set_active_track(self.active_track);
+        self.send(Message::Project(self.project.clone()));
     }
 
     fn send(&self, message: Message) {
