@@ -4,7 +4,7 @@ use raylib::prelude::*;
 
 use crate::audio::Sample;
 use crate::input::{Input, Key, Mods};
-use crate::instrument::{Instrument, InstrumentKind, InstrumentUi};
+use crate::instrument::{Instrument, InstrumentKind, InstrumentUi, LIST as INSTRUMENT_LIST};
 use crate::interface::{self, HEIGHT, WIDTH, draw_text_centered};
 use crate::midi::{self, frames_to_beats};
 use crate::plugin::{LIST as PLUGIN_LIST, Plugin, PluginKind, PluginUi};
@@ -100,6 +100,7 @@ enum TrackScreen {
     Overview,
     Plugin(PluginUi),
     PluginSelector,
+    InstrumentPicker(usize),
     Instrument(InstrumentUi),
 }
 
@@ -666,6 +667,9 @@ impl TrackUi {
                 match key {
                     Key::Backspace => return true,
                     Key::A => self.screen = TrackScreen::PluginSelector,
+                    Key::R if matches!(track.source, TrackSource::Instrument { .. }) => {
+                        self.screen = TrackScreen::InstrumentPicker(0);
+                    }
                     Key::S => {
                         if let TrackSource::Instrument { instrument, .. } = &track.source {
                             self.screen = TrackScreen::Instrument(instrument.new_ui());
@@ -701,6 +705,18 @@ impl TrackUi {
                         id: Id::unique(),
                         plugin: Plugin::new(PLUGIN_LIST[self.selector_index]),
                     });
+                    self.screen = TrackScreen::Overview;
+                }
+                _ => {}
+            },
+            (TrackScreen::InstrumentPicker(index), Input::Press { key, .. }) => match key {
+                Key::Backspace => self.screen = TrackScreen::Overview,
+                Key::K if *index > 0 => *index -= 1,
+                Key::J if *index + 1 < INSTRUMENT_LIST.len() => *index += 1,
+                Key::Enter => {
+                    if let TrackSource::Instrument { instrument, .. } = &mut track.source {
+                        *instrument = Instrument::new(INSTRUMENT_LIST[*index]);
+                    }
                     self.screen = TrackScreen::Overview;
                 }
                 _ => {}
@@ -760,16 +776,14 @@ impl TrackUi {
                 }
             }
             TrackScreen::PluginSelector => {
-                for (i, tag) in PLUGIN_LIST.iter().enumerate() {
-                    let y = i as i32 * 16;
-                    let color = if i == self.selector_index {
-                        Color::RED
-                    } else {
-                        Color::BLUE
-                    };
-                    d.draw_rectangle(0, y, 128, 16, Color::DARKGRAY);
-                    d.draw_text(tag.name(), 0, y, 5, color);
-                }
+                draw_list(
+                    d,
+                    PLUGIN_LIST.iter().map(|kind| kind.name()),
+                    self.selector_index,
+                );
+            }
+            TrackScreen::InstrumentPicker(index) => {
+                draw_list(d, INSTRUMENT_LIST.iter().map(|kind| kind.name()), *index);
             }
             TrackScreen::Instrument(ui) => {
                 if let TrackSource::Instrument { instrument, .. } = &track.source {
@@ -777,6 +791,19 @@ impl TrackUi {
                 }
             }
         }
+    }
+}
+
+fn draw_list<D: RaylibDraw>(d: &mut D, names: impl Iterator<Item = &'static str>, selected: usize) {
+    for (i, name) in names.enumerate() {
+        let y = i as i32 * 16;
+        let color = if i == selected {
+            Color::RED
+        } else {
+            Color::BLUE
+        };
+        d.draw_rectangle(0, y, 128, 16, Color::DARKGRAY);
+        d.draw_text(name, 0, y, 5, color);
     }
 }
 
