@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use raylib::prelude::*;
@@ -118,15 +118,15 @@ pub struct SamplerUi {
 
 impl SamplerUi {
     pub fn new() -> Self {
-        // TODO do something better on hardware
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/samples");
-        let files = std::fs::read_dir(dir)
+        let mut files: Vec<PathBuf> = std::env::home_dir()
+            .and_then(|home| std::fs::read_dir(home.join("samples")).ok())
             .into_iter()
             .flatten()
             .filter_map(Result::ok)
             .map(|entry| entry.path())
             .filter(|path| path.extension().is_some_and(|ext| ext == "wav"))
             .collect();
+        files.sort();
         SamplerUi {
             screen: SamplerScreen::Overview,
             files,
