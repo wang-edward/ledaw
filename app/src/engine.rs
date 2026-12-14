@@ -73,7 +73,7 @@ impl Engine {
             if let TrackSource::Instrument { instrument, .. } = &track.source
                 && !matches!(
                     (instrument, &state.instrument),
-                    (Instrument::Juno(_), Some(InstrumentState::Juno(_)))
+                    (Instrument::June(_), Some(InstrumentState::June(_)))
                         | (Instrument::Sampler(_), Some(InstrumentState::Sampler(_)))
                         | (Instrument::Drums(_), Some(InstrumentState::Drums(_)))
                         | (Instrument::Drummer(_), Some(InstrumentState::Drummer(_)))

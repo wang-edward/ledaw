@@ -5,7 +5,7 @@ use crate::input::{Input, Key};
 use crate::ui::Action;
 
 const SYNTH_TUNING: f32 = 440.0;
-const NUM_VOICES: usize = 16;
+const NUM_VOICES: usize = 8;
 
 // TODO use note = Option<u8> instead
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,17 +22,17 @@ struct Voice {
 }
 
 #[derive(Clone, PartialEq)]
-pub struct Juno {
+pub struct June {
     pub cutoff: f32,
 }
 
-pub struct JunoState {
+pub struct JuneState {
     voices: Vec<Voice>,
     next_idx: usize,
 }
 
 #[derive(Clone)]
-pub struct JunoUi;
+pub struct JuneUi;
 
 impl Voice {
     fn new(freq: f32) -> Self {
@@ -67,23 +67,26 @@ impl Voice {
     }
 }
 
-impl Juno {
+impl June {
     pub fn new() -> Self {
         Self { cutoff: 5000.0 }
     }
 
-    pub fn new_state(&self) -> JunoState {
-        JunoState {
+    pub fn new_state(&self) -> JuneState {
+        JuneState {
             voices: (0..NUM_VOICES).map(|_| Voice::new(0.0)).collect(),
             next_idx: 0,
         }
     }
 
-    pub fn process(&self, state: &mut JunoState, ctx: &Context, out: &mut [Sample]) {
+    pub fn process(&self, state: &mut JuneState, ctx: &Context, out: &mut [Sample]) {
         out.fill(0.0);
         let mut lpf = Lpf::new();
         lpf.cutoff.set(self.cutoff);
         for v in &mut state.voices {
+            if v.adsr.stage == AdsrStage::Idle {
+                continue;
+            }
             for sample in out.iter_mut() {
                 *sample += v.next(&lpf, ctx);
             }
@@ -91,7 +94,7 @@ impl Juno {
     }
 }
 
-impl JunoState {
+impl JuneState {
     fn find_free_voice(&mut self) -> Option<&mut Voice> {
         self.voices
             .iter_mut()
@@ -127,18 +130,18 @@ impl JunoState {
     }
 }
 
-impl Default for Juno {
+impl Default for June {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl JunoUi {
+impl JuneUi {
     pub fn new() -> Self {
         Self
     }
 
-    pub fn handle_input(&mut self, _juno: &mut Juno, input: Input) -> Action {
+    pub fn handle_input(&mut self, _june: &mut June, input: Input) -> Action {
         match input {
             Input::Press {
                 key: Key::Backspace,
@@ -148,12 +151,12 @@ impl JunoUi {
         }
     }
 
-    pub fn render<D: RaylibDraw>(&self, _juno: &Juno, d: &mut D) {
-        d.draw_text("JUNO", 0, 0, 5, Color::WHITE);
+    pub fn render<D: RaylibDraw>(&self, _june: &June, d: &mut D) {
+        d.draw_text("JUNE", 0, 0, 5, Color::WHITE);
     }
 }
 
-impl Default for JunoUi {
+impl Default for JuneUi {
     fn default() -> Self {
         Self::new()
     }
