@@ -67,7 +67,7 @@ impl Icons {
         Self { map }
     }
     fn get(&self, kind: PluginKind) -> Option<&Texture2D> {
-        self.map.get(kind.name())
+        self.map.get(kind.names().full)
     }
 }
 
@@ -756,10 +756,7 @@ impl TrackUi {
                     if let Some(tex) = icons.get(kind) {
                         d.draw_texture(tex, x - 8, y - 8, Color::WHITE);
                     }
-                    let name = match kind {
-                        PluginKind::Blackbird => "bird",
-                        _ => kind.name(),
-                    };
+                    let name = kind.names().short;
                     let tw = crate::interface::measure_text(name, 10);
                     d.draw_text(name, x - tw / 2, y + 6, 10, Color::WHITE);
                     if i == self.active_plugin {
@@ -783,7 +780,7 @@ impl TrackUi {
             TrackScreen::PluginSelector => {
                 draw_list(
                     d,
-                    PLUGIN_LIST.iter().map(|kind| kind.name()),
+                    PLUGIN_LIST.iter().map(|kind| kind.names().full),
                     self.selector_index,
                 );
             }

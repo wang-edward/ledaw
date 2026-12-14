@@ -64,7 +64,7 @@ impl BlackbirdPlugin {
 
         const OVERSAMPLE: usize = 4;
         let rate = ctx.sample_rate * OVERSAMPLE as f32;
-        let hp = 1.0 - (-TAU * 12.0 / rate).exp();
+        let hp = 1.0 - (-TAU * 12.0 / ctx.sample_rate).exp();
         let k = (PI * 7000.0 / rate).tan();
         let d = 1.0 / (1.0 + SQRT_2 * k + k * k);
         let b0 = k * k * d;
@@ -76,9 +76,11 @@ impl BlackbirdPlugin {
             let mut wet = 0.0;
             let delta = (*sample - state.previous) / OVERSAMPLE as f32;
             for step in 1..=OVERSAMPLE {
-                let input = (state.previous + step as f32 * delta) * gain;
-                let a = (input.abs() - threshold).max(0.0);
-                let x = (a * a / (a + 0.05 * threshold + 1e-9)).copysign(input);
+                let mut x = (state.previous + step as f32 * delta) * gain;
+                if threshold > 0.0 {
+                    let a = (x.abs() - threshold).max(0.0);
+                    x = (a * a / (a + 0.05 * threshold)).copysign(x);
+                }
                 let y = match self.mode {
                     Mode::T => (0.65 * x + offset).tanh() - rest,
                     Mode::P1 => x / (1.0 + x.powi(4)).sqrt().sqrt(),
@@ -87,16 +89,32 @@ impl BlackbirdPlugin {
                 let low = b0 * y + state.z1;
                 state.z1 = 2.0 * b0 * y - a1 * low + state.z2;
                 state.z2 = b0 * y - a2 * low;
-                let output = (0.92 * low).tanh();
-                state.dc += hp * (output - state.dc);
-                wet += output - state.dc;
+                wet += low;
             }
+            let output = (0.92 * wet / OVERSAMPLE as f32).tanh();
+            state.dc += hp * (output - state.dc);
             state.previous = *sample;
-            *sample = *sample * (1.0 - mix) + wet * trim * mix / OVERSAMPLE as f32;
+            *sample = *sample * (1.0 - mix) + (output - state.dc) * trim * mix;
+        }
+    }
+}
+
+pub struct BlackbirdPluginUi {
+    drive: Knob,
+    bias: Knob,
+    mix: Knob,
+}
+
+impl BlackbirdPluginUi {
+    pub(super) fn new() -> Self {
+        Self {
+            drive: Knob::new(32.0, 32.0, COLOR1, "drive"),
+            bias: Knob::new(96.0, 32.0, COLOR2, "bias"),
+            mix: Knob::new(96.0, 96.0, COLOR4, "mix"),
         }
     }
 
-    pub(super) fn handle_input(&mut self, input: Input) -> Action {
+    pub(super) fn handle_input(&mut self, plugin: &mut BlackbirdPlugin, input: Input) -> Action {
         match input {
             Input::Press {
                 key: Key::Backspace,
@@ -105,14 +123,15 @@ impl BlackbirdPlugin {
             Input::Turn { knob, delta } => {
                 let step = 0.05 * f32::from(delta);
                 match knob {
-                    0 => nudge(&mut self.drive, step),
-                    1 => nudge(&mut self.bias, step),
+                    0 => nudge(&mut plugin.drive, step),
+                    1 => nudge(&mut plugin.bias, step),
                     2 => {
                         let modes = [Mode::T, Mode::P1, Mode::P2];
-                        let index = self.mode as i32 + i32::from(delta);
-                        self.mode = modes[index.rem_euclid(modes.len() as i32) as usize];
+                        let i = modes.iter().position(|&m| m == plugin.mode).unwrap();
+                        let index = i as i32 + i32::from(delta);
+                        plugin.mode = modes[index.rem_euclid(modes.len() as i32) as usize];
                     }
-                    3 => nudge(&mut self.mix, step),
+                    3 => nudge(&mut plugin.mix, step),
                     _ => {}
                 }
             }
@@ -121,17 +140,17 @@ impl BlackbirdPlugin {
         Action::None
     }
 
-    pub(super) fn render<D: RaylibDraw>(&self, d: &mut D) {
-        Knob::new(32.0, 32.0, COLOR1, "drive").render(d, &self.drive);
-        Knob::new(96.0, 32.0, COLOR2, "bias").render(d, &self.bias);
-        let mode = match self.mode {
+    pub(super) fn render<D: RaylibDraw>(&self, plugin: &BlackbirdPlugin, d: &mut D) {
+        self.drive.render(d, &plugin.drive);
+        self.bias.render(d, &plugin.bias);
+        let mode = match plugin.mode {
             Mode::T => "T",
             Mode::P1 => "P1",
             Mode::P2 => "P2",
         };
         draw_text_centered(d, mode, 32, 96, 20, COLOR3);
         draw_text_centered(d, "type", 32, 116, 10, COLOR3);
-        Knob::new(96.0, 96.0, COLOR4, "mix").render(d, &self.mix);
+        self.mix.render(d, &plugin.mix);
         draw_text_centered(d, "BLACKBIRD", 64, 64, 10, Color::WHITE);
     }
 }
