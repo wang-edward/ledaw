@@ -5,10 +5,12 @@ use crate::input::Input;
 use crate::interface::draw_text_centered;
 use crate::ui::Action;
 
+mod blackbird_plugin;
 mod delay_plugin;
 mod flanger_plugin;
 mod lpf_plugin;
 
+use blackbird_plugin::{BlackbirdPlugin, BlackbirdPluginState, BlackbirdPluginUi};
 use delay_plugin::{DelayPlugin, DelayPluginState, DelayPluginUi};
 use flanger_plugin::{FlangerPlugin, FlangerPluginState, FlangerPluginUi};
 use lpf_plugin::{LpfPlugin, LpfPluginState, LpfPluginUi};
@@ -18,17 +20,34 @@ pub enum PluginKind {
     Lpf,
     Delay,
     Flanger,
+    Blackbird,
 }
 
-pub const LIST: [PluginKind; 3] = [PluginKind::Lpf, PluginKind::Delay, PluginKind::Flanger];
+pub const LIST: [PluginKind; 4] = [
+    PluginKind::Lpf,
+    PluginKind::Delay,
+    PluginKind::Flanger,
+    PluginKind::Blackbird,
+];
+
+pub struct PluginNames {
+    pub full: &'static str,
+    pub short: &'static str,
+}
 
 impl PluginKind {
-    pub fn name(self) -> &'static str {
-        match self {
+    pub fn names(self) -> PluginNames {
+        let full = match self {
             Self::Lpf => "lpf",
             Self::Delay => "delay",
             Self::Flanger => "flanger",
-        }
+            Self::Blackbird => "blackbird",
+        };
+        let short = match self {
+            Self::Blackbird => "bird",
+            _ => full,
+        };
+        PluginNames { full, short }
     }
 }
 
@@ -37,18 +56,21 @@ pub enum Plugin {
     Lpf(LpfPlugin),
     Delay(DelayPlugin),
     Flanger(FlangerPlugin),
+    Blackbird(BlackbirdPlugin),
 }
 
 pub enum PluginUi {
     Lpf(LpfPluginUi),
     Delay(DelayPluginUi),
     Flanger(FlangerPluginUi),
+    Blackbird(BlackbirdPluginUi),
 }
 
 pub enum PluginState {
     Lpf(LpfPluginState),
     Delay(DelayPluginState),
     Flanger(FlangerPluginState),
+    Blackbird(BlackbirdPluginState),
 }
 
 impl Plugin {
@@ -57,6 +79,7 @@ impl Plugin {
             PluginKind::Lpf => Self::Lpf(LpfPlugin::new()),
             PluginKind::Delay => Self::Delay(DelayPlugin::new()),
             PluginKind::Flanger => Self::Flanger(FlangerPlugin::new()),
+            PluginKind::Blackbird => Self::Blackbird(BlackbirdPlugin::new()),
         }
     }
 
@@ -65,6 +88,7 @@ impl Plugin {
             Self::Lpf(..) => PluginKind::Lpf,
             Self::Delay(..) => PluginKind::Delay,
             Self::Flanger(..) => PluginKind::Flanger,
+            Self::Blackbird(..) => PluginKind::Blackbird,
         }
     }
 
@@ -73,6 +97,7 @@ impl Plugin {
             Self::Lpf(plugin) => PluginState::Lpf(plugin.new_state()),
             Self::Delay(plugin) => PluginState::Delay(plugin.new_state()),
             Self::Flanger(plugin) => PluginState::Flanger(plugin.new_state()),
+            Self::Blackbird(_) => PluginState::Blackbird(BlackbirdPluginState::default()),
         }
     }
 
@@ -81,6 +106,9 @@ impl Plugin {
             (Self::Lpf(plugin), PluginState::Lpf(state)) => plugin.process(state, ctx, buf),
             (Self::Delay(plugin), PluginState::Delay(state)) => plugin.process(state, ctx, buf),
             (Self::Flanger(plugin), PluginState::Flanger(state)) => plugin.process(state, ctx, buf),
+            (Self::Blackbird(plugin), PluginState::Blackbird(state)) => {
+                plugin.process(state, ctx, buf)
+            }
             _ => unreachable!("a plugin's state is created from that plugin"),
         }
     }
@@ -90,6 +118,7 @@ impl Plugin {
             Self::Lpf(_) => PluginUi::Lpf(LpfPluginUi::new()),
             Self::Delay(_) => PluginUi::Delay(DelayPluginUi::new()),
             Self::Flanger(_) => PluginUi::Flanger(FlangerPluginUi::new()),
+            Self::Blackbird(_) => PluginUi::Blackbird(BlackbirdPluginUi::new()),
         }
     }
 }
@@ -100,6 +129,7 @@ impl PluginUi {
             (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.handle_input(plugin, input),
             (Self::Delay(ui), Plugin::Delay(plugin)) => ui.handle_input(plugin, input),
             (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.handle_input(plugin, input),
+            (Self::Blackbird(ui), Plugin::Blackbird(plugin)) => ui.handle_input(plugin, input),
             _ => Action::GoBack,
         }
     }
@@ -109,6 +139,7 @@ impl PluginUi {
             (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.render(plugin, d),
             (Self::Delay(ui), Plugin::Delay(plugin)) => ui.render(plugin, d),
             (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.render(plugin, d),
+            (Self::Blackbird(ui), Plugin::Blackbird(plugin)) => ui.render(plugin, d),
             _ => {}
         }
     }
