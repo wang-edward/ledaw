@@ -76,6 +76,7 @@ impl Engine {
                     (Instrument::Juno(_), Some(InstrumentState::Juno(_)))
                         | (Instrument::Sampler(_), Some(InstrumentState::Sampler(_)))
                         | (Instrument::Drums(_), Some(InstrumentState::Drums(_)))
+                        | (Instrument::Drummer(_), Some(InstrumentState::Drummer(_)))
                 )
             {
                 state.instrument = Some(instrument.new_state());
