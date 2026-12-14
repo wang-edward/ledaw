@@ -14,12 +14,15 @@ const GAIN: f32 = 0.33;
 const KICK: usize = 0;
 const SNARE: usize = 2;
 const SNARE_GHOST: usize = 3;
+const SIDE_STICK: usize = 5;
 const HAT: usize = 6;
+const OPEN_HAT: usize = 7;
+const TOM_HIGH: usize = 8;
 const TOM_LOW: usize = 9;
 const RIDE: usize = 10;
-const CRASH: usize = 11;
 
 type Bar = [u16; TICKS];
+type Hits = [(usize, &'static [usize])];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Style {
@@ -44,7 +47,7 @@ impl Style {
 pub struct Drummer {
     kit: Drums,
     style: Style,
-    complexity: f32,
+    density: f32,
     fills: f32,
     swing: f32,
 }
@@ -81,46 +84,6 @@ fn put(bar: &mut Bar, tick: usize, pad: usize) {
     bar[tick % TICKS] |= 1 << pad;
 }
 
-fn roll(bar: &mut Bar, pad: usize, from: usize, to: usize) {
-    let mid = (from + to) / 2;
-    for tick in (from..mid).step_by(STEP / 2) {
-        put(bar, tick, pad);
-    }
-    for tick in (mid..to).step_by(STEP / 4) {
-        put(bar, tick, pad);
-    }
-}
-
-fn copy(bar: &mut Bar, from: usize, to: usize, len: usize) {
-    for i in 0..len {
-        bar[(to + i) % TICKS] = bar[(from + i) % TICKS];
-    }
-}
-
-fn mangle_beat(bar: &mut Bar, rng: &mut Rng, beat: usize) {
-    let start = beat * BEAT;
-    match rng.below(5) {
-        0 => {
-            for hits in &mut bar[start..start + BEAT] {
-                *hits &= !(1 << SNARE);
-            }
-            roll(bar, SNARE, start, start + BEAT);
-        }
-        1 => {
-            for i in 1..4 {
-                copy(bar, start, start + i * STEP, STEP);
-            }
-        }
-        2 => copy(bar, rng.below(4) * BEAT, start, BEAT),
-        3 => {
-            for hits in &mut bar[start..start + BEAT] {
-                *hits &= 1 << HAT;
-            }
-        }
-        _ => roll(bar, KICK, start, start + BEAT / 2),
-    }
-}
-
 impl Drummer {
     pub fn new_state(&self) -> DrummerState {
         DrummerState {
@@ -145,55 +108,127 @@ impl Drummer {
     fn generate(&self, note: u8, bar_index: u64) -> Bar {
         let mut rng = Rng((note as u64) << 32 ^ bar_index);
         let mut bar = [0; TICKS];
-        let pattern: &[(usize, &[usize])] = match (self.style, bar_index % 2) {
+        let pattern: &Hits = match (self.style, bar_index % 2) {
             (Style::Amen, _) => &[
                 (KICK, &[0, 2, 10, 11]),
                 (SNARE, &[4, 7, 9, 12, 15]),
                 (RIDE, &[0, 2, 4, 6, 8, 10, 12, 14]),
             ],
-            (Style::Jersey, 0) => &[
-                (KICK, &[0, 4, 8, 11, 14]),
-                (SNARE, &[8, 11]),
-                (HAT, &[4, 12]),
-            ],
             (Style::Jersey, _) => &[
                 (KICK, &[0, 4, 8, 11, 14]),
-                (SNARE, &[8, 10, 11]),
-                (HAT, &[4, 12]),
+                // (SNARE, &[4, 12]),
             ],
-            (Style::Phonk, 0) => &[
-                (KICK, &[0, 3, 10]),
-                (SNARE, &[4, 11, 14]),
-                (TOM_LOW, &[6, 12]),
-            ],
-            (Style::Phonk, _) => &[
-                (KICK, &[0, 3, 10, 14]),
-                (SNARE, &[4, 11]),
-                (TOM_LOW, &[6, 12]),
-            ],
+            (Style::Phonk, 0) => &[(KICK, &[0]), (SIDE_STICK, &[3, 6, 12])],
+            (Style::Phonk, _) => &[(SIDE_STICK, &[3, 6, 12])],
         };
         for (pad, steps) in pattern {
             for step in *steps {
                 put(&mut bar, step * STEP, *pad);
             }
         }
-        for step in 0..16 {
-            if bar[step * STEP] == 0 && rng.chance(self.complexity * 0.3) {
-                put(&mut bar, step * STEP, SNARE_GHOST);
-            }
-            if rng.chance(self.complexity * 0.5) {
-                put(&mut bar, step * STEP, HAT);
+        let layers: &[(usize, &[&[usize]])] = match self.style {
+            Style::Amen => &[
+                (SNARE_GHOST, &[&[1, 3, 6], &[3, 6, 13], &[6, 14]]),
+                (
+                    HAT,
+                    &[
+                        &[1, 5, 9, 13],
+                        &[3, 7, 11, 15],
+                        &[1, 3, 5, 7, 9, 11, 13, 15],
+                    ],
+                ),
+                (KICK, &[&[3], &[14], &[6, 14]]),
+                (OPEN_HAT, &[&[10], &[14], &[6, 14]]),
+            ],
+            Style::Jersey => &[
+                (SNARE, &[&[4, 12]]),
+                (
+                    HAT,
+                    &[
+                        &[0, 3, 4, 6, 8, 11, 14],
+                        &[2, 6, 10, 14],
+                        &[0, 2, 4, 6, 8, 10, 12, 14],
+                    ],
+                ),
+                (SIDE_STICK, &[&[14, 15], &[6, 7, 14, 15], &[15]]),
+                (KICK, &[&[15], &[13], &[6]]),
+            ],
+            Style::Phonk => &[
+                (KICK, &[&[10], &[8, 10], &[7, 10]]),
+                (KICK, &[&[0, 4, 8, 12]]),
+                (
+                    HAT,
+                    &[
+                        &[2, 6, 10, 14],
+                        &[0, 2, 4, 6, 8, 10, 12, 14],
+                        &[0, 3, 6, 8, 11, 14],
+                    ],
+                ),
+                (SNARE, &[&[4, 12], &[12], &[4, 11]]),
+            ],
+        };
+        let mut phrase = Rng((note as u64) << 32 ^ (bar_index / 4));
+        for (pad, variations) in &layers[..(self.density * layers.len() as f32).round() as usize] {
+            for step in variations[phrase.below(variations.len())] {
+                put(&mut bar, step * STEP, *pad);
             }
         }
-        let phrase_end = bar_index % 4 == 3;
-        if rng.chance(if phrase_end { 2.0 * self.fills } else { self.fills / 4.0 }) {
-            for beat in 3 - (self.fills * 3.0) as usize..4 {
-                mangle_beat(&mut bar, &mut rng, beat);
+        if rng.chance(if bar_index % 4 == 3 {
+            2.0 * self.fills
+        } else {
+            self.fills / 4.0
+        }) {
+            let fills: &[(usize, &Hits)] = match self.style {
+                Style::Amen => &[
+                    (12, &[(TOM_HIGH, &[12, 13]), (TOM_LOW, &[14, 15])]),
+                    (12, &[(KICK, &[12, 14]), (SNARE, &[13, 15])]),
+                    (12, &[(SNARE, &[12, 13, 14, 15]), (KICK, &[12])]),
+                    (12, &[(KICK, &[15])]),
+                    (
+                        8,
+                        &[
+                            (SNARE, &[8, 11, 14]),
+                            (KICK, &[10, 13]),
+                            (SNARE_GHOST, &[9, 12, 15]),
+                        ],
+                    ),
+                    (
+                        8,
+                        &[
+                            (TOM_HIGH, &[8, 9, 10]),
+                            (TOM_LOW, &[11, 12, 13]),
+                            (KICK, &[14]),
+                            (SNARE, &[15]),
+                        ],
+                    ),
+                ],
+                Style::Jersey => &[
+                    (12, &[(KICK, &[12, 13, 14, 15])]),
+                    (12, &[(SIDE_STICK, &[12, 13, 14, 15]), (KICK, &[12])]),
+                    (12, &[(KICK, &[15])]),
+                    (8, &[(SNARE, &[8, 10, 12, 14]), (KICK, &[8, 11, 14])]),
+                    (8, &[(KICK, &[8, 11, 14]), (SIDE_STICK, &[12, 13, 14, 15])]),
+                ],
+                Style::Phonk => &[
+                    (12, &[(SIDE_STICK, &[12, 13, 14, 15]), (KICK, &[12])]),
+                    (12, &[(KICK, &[12, 15]), (SNARE, &[14])]),
+                    (12, &[]),
+                    (8, &[(KICK, &[8, 11, 14]), (SNARE, &[15])]),
+                    (8, &[(SIDE_STICK, &[8, 10, 11, 13, 14]), (KICK, &[8, 14])]),
+                ],
+            };
+            let earliest = 12.0 - 4.0 * self.fills;
+            let options: Vec<_> = fills
+                .iter()
+                .filter(|(start, _)| *start as f32 >= earliest)
+                .collect();
+            let (start, hits) = options[rng.below(options.len())];
+            bar[start * STEP..].fill(0);
+            for (pad, steps) in *hits {
+                for step in *steps {
+                    put(&mut bar, step * STEP, *pad);
+                }
             }
-            roll(&mut bar, SNARE, 3 * BEAT + BEAT / 2, TICKS);
-        }
-        if bar_index.is_multiple_of(4) && bar_index > 0 && self.fills > 0.0 {
-            put(&mut bar, 0, CRASH);
         }
         bar
     }
@@ -201,6 +236,7 @@ impl Drummer {
     pub fn process(&self, state: &mut DrummerState, ctx: &Context, out: &mut [Sample]) {
         let frames_per_tick = 60.0 * ctx.sample_rate as f64 / (ctx.bpm as f64 * BEAT as f64);
         let frames_per_bar = TICKS as f64 * frames_per_tick;
+        state.bar = None;
         for o in out.iter_mut() {
             if let Some((note, elapsed)) = &mut state.held {
                 let bar = (*elapsed as f64 / frames_per_bar) as u64;
@@ -209,7 +245,7 @@ impl Drummer {
                     *state.hits = self.generate(*note, bar);
                     state.bar = Some(bar);
                     state.next_tick = (0..TICKS)
-                        .find(|&tick| self.tick_frame(tick, frames_per_tick) >= in_bar)
+                        .find(|&tick| self.tick_frame(tick, frames_per_tick) > in_bar - 1.0)
                         .unwrap_or(TICKS);
                 }
                 while state.next_tick < TICKS
@@ -254,8 +290,8 @@ impl Default for Drummer {
         Self {
             kit: Drums::default(),
             style: Style::Amen,
-            complexity: 0.5,
-            fills: 0.3,
+            density: 0.0,
+            fills: 0.0,
             swing: 0.0,
         }
     }
@@ -293,7 +329,7 @@ impl DrummerUi {
             (None, Input::Turn { knob, delta }) => {
                 let nudge = |value: f32| (value + 0.05 * f32::from(delta)).clamp(0.0, 1.0);
                 match knob {
-                    0 => drummer.complexity = nudge(drummer.complexity),
+                    0 => drummer.density = nudge(drummer.density),
                     1 => drummer.fills = nudge(drummer.fills),
                     2 => drummer.swing = nudge(drummer.swing),
                     _ => {
@@ -314,7 +350,7 @@ impl DrummerUi {
             None => {
                 d.draw_text(drummer.style.name(), 4, 4, 10, Color::GREEN);
                 for (i, (name, value)) in [
-                    ("complexity", drummer.complexity),
+                    ("density", drummer.density),
                     ("fills", drummer.fills),
                     ("swing", drummer.swing),
                 ]
