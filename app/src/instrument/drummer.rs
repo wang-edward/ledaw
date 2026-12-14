@@ -44,8 +44,8 @@ impl Style {
 pub struct Drummer {
     kit: Drums,
     style: Style,
-    density: f32,
-    chaos: f32,
+    complexity: f32,
+    fills: f32,
     swing: f32,
 }
 
@@ -178,28 +178,21 @@ impl Drummer {
             }
         }
         for step in 0..16 {
-            if bar[step * STEP] == 0 && rng.chance(self.density * 0.3) {
+            if bar[step * STEP] == 0 && rng.chance(self.complexity * 0.3) {
                 put(&mut bar, step * STEP, SNARE_GHOST);
             }
-            if rng.chance(self.density * 0.5) {
+            if rng.chance(self.complexity * 0.5) {
                 put(&mut bar, step * STEP, HAT);
             }
         }
-        let fill = bar_index % 4 == 3;
-        let chaos = if fill {
-            (self.chaos + 0.4).min(1.0)
-        } else {
-            self.chaos
-        };
-        for beat in 0..4 {
-            if rng.chance(chaos * 0.6) {
+        let phrase_end = bar_index % 4 == 3;
+        if rng.chance(if phrase_end { 2.0 * self.fills } else { self.fills / 4.0 }) {
+            for beat in 3 - (self.fills * 3.0) as usize..4 {
                 mangle_beat(&mut bar, &mut rng, beat);
             }
-        }
-        if fill {
             roll(&mut bar, SNARE, 3 * BEAT + BEAT / 2, TICKS);
         }
-        if bar_index.is_multiple_of(4) && bar_index > 0 {
+        if bar_index.is_multiple_of(4) && bar_index > 0 && self.fills > 0.0 {
             put(&mut bar, 0, CRASH);
         }
         bar
@@ -261,8 +254,8 @@ impl Default for Drummer {
         Self {
             kit: Drums::default(),
             style: Style::Amen,
-            density: 0.5,
-            chaos: 0.3,
+            complexity: 0.5,
+            fills: 0.3,
             swing: 0.0,
         }
     }
@@ -300,8 +293,8 @@ impl DrummerUi {
             (None, Input::Turn { knob, delta }) => {
                 let nudge = |value: f32| (value + 0.05 * f32::from(delta)).clamp(0.0, 1.0);
                 match knob {
-                    0 => drummer.density = nudge(drummer.density),
-                    1 => drummer.chaos = nudge(drummer.chaos),
+                    0 => drummer.complexity = nudge(drummer.complexity),
+                    1 => drummer.fills = nudge(drummer.fills),
                     2 => drummer.swing = nudge(drummer.swing),
                     _ => {
                         let i = STYLES.iter().position(|&s| s == drummer.style).unwrap_or(0);
@@ -321,8 +314,8 @@ impl DrummerUi {
             None => {
                 d.draw_text(drummer.style.name(), 4, 4, 10, Color::GREEN);
                 for (i, (name, value)) in [
-                    ("density", drummer.density),
-                    ("chaos", drummer.chaos),
+                    ("complexity", drummer.complexity),
+                    ("fills", drummer.fills),
                     ("swing", drummer.swing),
                 ]
                 .iter()
