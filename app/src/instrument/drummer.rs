@@ -12,46 +12,30 @@ const TICKS: usize = BEAT * 4;
 const GAIN: f32 = 0.33;
 
 const KICK: usize = 0;
-const KICK_DIRTY: usize = 1;
 const SNARE: usize = 2;
 const SNARE_GHOST: usize = 3;
-const RIM: usize = 4;
 const HAT: usize = 6;
-const OPEN_HAT: usize = 7;
-const TOM_HIGH: usize = 8;
 const TOM_LOW: usize = 9;
 const RIDE: usize = 10;
 const CRASH: usize = 11;
-
-const AMEN_KICKS: [usize; 4] = [0, 2, 10, 11];
-const AMEN_SNARES: [usize; 5] = [4, 7, 9, 12, 15];
-const JERSEY_KICKS: [usize; 6] = [0, 3, 6, 8, 11, 14];
-const FOOTWORK_KICKS: [f32; 12] = [1.0, 0.2, 0.7, 0.6, 0.2, 0.6, 1.0, 0.2, 0.5, 0.6, 0.2, 0.4];
 
 type Bar = [u16; TICKS];
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Style {
-    Aphex,
-    Dariacore,
-    Footwork,
-    Breakcore,
+    Amen,
+    Jersey,
+    Phonk,
 }
 
-const STYLES: [Style; 4] = [
-    Style::Aphex,
-    Style::Dariacore,
-    Style::Footwork,
-    Style::Breakcore,
-];
+const STYLES: [Style; 3] = [Style::Amen, Style::Jersey, Style::Phonk];
 
 impl Style {
     fn name(self) -> &'static str {
         match self {
-            Self::Aphex => "aphex",
-            Self::Dariacore => "dariacore",
-            Self::Footwork => "footwork",
-            Self::Breakcore => "breakcore",
+            Self::Amen => "amen",
+            Self::Jersey => "jersey",
+            Self::Phonk => "phonk",
         }
     }
 }
@@ -161,118 +145,62 @@ impl Drummer {
     fn generate(&self, note: u8, bar_index: u64) -> Bar {
         let mut rng = Rng((note as u64) << 32 ^ bar_index);
         let mut bar = [0; TICKS];
+        let pattern: &[(usize, &[usize])] = match (self.style, bar_index % 2) {
+            (Style::Amen, _) => &[
+                (KICK, &[0, 2, 10, 11]),
+                (SNARE, &[4, 7, 9, 12, 15]),
+                (RIDE, &[0, 2, 4, 6, 8, 10, 12, 14]),
+            ],
+            (Style::Jersey, 0) => &[
+                (KICK, &[0, 4, 8, 11, 14]),
+                (SNARE, &[8, 11]),
+                (HAT, &[4, 12]),
+            ],
+            (Style::Jersey, _) => &[
+                (KICK, &[0, 4, 8, 11, 14]),
+                (SNARE, &[8, 10, 11]),
+                (HAT, &[4, 12]),
+            ],
+            (Style::Phonk, 0) => &[
+                (KICK, &[0, 3, 10]),
+                (SNARE, &[4, 11, 14]),
+                (TOM_LOW, &[6, 12]),
+            ],
+            (Style::Phonk, _) => &[
+                (KICK, &[0, 3, 10, 14]),
+                (SNARE, &[4, 11]),
+                (TOM_LOW, &[6, 12]),
+            ],
+        };
+        for (pad, steps) in pattern {
+            for step in *steps {
+                put(&mut bar, step * STEP, *pad);
+            }
+        }
+        for step in 0..16 {
+            if bar[step * STEP] == 0 && rng.chance(self.density * 0.3) {
+                put(&mut bar, step * STEP, SNARE_GHOST);
+            }
+            if rng.chance(self.density * 0.5) {
+                put(&mut bar, step * STEP, HAT);
+            }
+        }
         let fill = bar_index % 4 == 3;
         let chaos = if fill {
             (self.chaos + 0.4).min(1.0)
         } else {
             self.chaos
         };
-        let hat_every = if self.density > 0.5 { STEP } else { 2 * STEP };
-        if bar_index.is_multiple_of(4) && bar_index > 0 {
-            put(&mut bar, 0, CRASH);
-        }
-        match self.style {
-            Style::Aphex | Style::Breakcore => {
-                for step in AMEN_KICKS {
-                    put(&mut bar, step * STEP, KICK);
-                }
-                for step in AMEN_SNARES {
-                    put(&mut bar, step * STEP, SNARE);
-                }
-                for tick in (0..TICKS).step_by(hat_every) {
-                    put(
-                        &mut bar,
-                        tick,
-                        if self.style == Style::Aphex {
-                            HAT
-                        } else {
-                            RIDE
-                        },
-                    );
-                }
-                for step in 0..16 {
-                    if bar[step * STEP] == 0 && rng.chance(self.density * 0.3) {
-                        put(&mut bar, step * STEP, SNARE_GHOST);
-                    }
-                }
-            }
-            Style::Dariacore => {
-                for step in JERSEY_KICKS {
-                    put(&mut bar, step * STEP, KICK_DIRTY);
-                }
-                put(&mut bar, 0, KICK);
-                put(&mut bar, 8 * STEP, KICK);
-                put(&mut bar, 4 * STEP, SNARE);
-                put(&mut bar, 12 * STEP, SNARE);
-                for step in [7, 15] {
-                    if rng.chance(self.density) {
-                        put(&mut bar, step * STEP, SNARE_GHOST);
-                    }
-                }
-                for step in 0..16 {
-                    let pad = if step % 4 == 2 && rng.chance(self.density) {
-                        OPEN_HAT
-                    } else {
-                        HAT
-                    };
-                    put(&mut bar, step * STEP, pad);
-                }
-                if rng.chance(chaos * 0.4) {
-                    copy(&mut bar, 0, TICKS / 2, TICKS / 2);
-                }
-            }
-            Style::Footwork => {
-                for (i, weight) in FOOTWORK_KICKS.iter().enumerate() {
-                    if rng.chance(weight * (0.5 + self.density)) {
-                        put(&mut bar, i * BEAT / 3, KICK);
-                    }
-                }
-                put(&mut bar, BEAT, RIM);
-                put(&mut bar, 3 * BEAT, RIM);
-                for tick in (0..TICKS).step_by(BEAT / 6) {
-                    if rng.chance(0.3 + self.density * 0.6) {
-                        put(&mut bar, tick, HAT);
-                    }
-                }
-            }
-        }
-        match self.style {
-            Style::Aphex | Style::Dariacore => {
-                for beat in 0..4 {
-                    if rng.chance(chaos * 0.6) {
-                        mangle_beat(&mut bar, &mut rng, beat);
-                    }
-                }
-            }
-            Style::Footwork => {
-                for beat in 0..4 {
-                    if rng.chance(chaos * 0.5) {
-                        roll(
-                            &mut bar,
-                            if rng.chance(0.5) { TOM_HIGH } else { TOM_LOW },
-                            beat * BEAT,
-                            (beat + 1) * BEAT,
-                        );
-                    }
-                }
-            }
-            Style::Breakcore => {
-                let chunk = BEAT / 2;
-                let source = bar;
-                for half in 0..8 {
-                    if rng.chance(chaos) {
-                        let from = rng.below(8) * chunk;
-                        bar[half * chunk..(half + 1) * chunk]
-                            .copy_from_slice(&source[from..from + chunk]);
-                    }
-                }
-                if rng.chance(chaos) {
-                    roll(&mut bar, SNARE, 3 * BEAT, TICKS);
-                }
+        for beat in 0..4 {
+            if rng.chance(chaos * 0.6) {
+                mangle_beat(&mut bar, &mut rng, beat);
             }
         }
         if fill {
             roll(&mut bar, SNARE, 3 * BEAT + BEAT / 2, TICKS);
+        }
+        if bar_index.is_multiple_of(4) && bar_index > 0 {
+            put(&mut bar, 0, CRASH);
         }
         bar
     }
@@ -332,7 +260,7 @@ impl Default for Drummer {
     fn default() -> Self {
         Self {
             kit: Drums::default(),
-            style: Style::Aphex,
+            style: Style::Amen,
             density: 0.5,
             chaos: 0.3,
             swing: 0.0,
