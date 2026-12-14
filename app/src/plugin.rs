@@ -8,19 +8,27 @@ use crate::ui::Action;
 mod delay_plugin;
 mod flanger_plugin;
 mod lpf_plugin;
+mod vulture_plugin;
 
 use delay_plugin::{DelayPlugin, DelayPluginState, DelayPluginUi};
 use flanger_plugin::{FlangerPlugin, FlangerPluginState, FlangerPluginUi};
 use lpf_plugin::{LpfPlugin, LpfPluginState, LpfPluginUi};
+use vulture_plugin::{VulturePlugin, VulturePluginState};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PluginKind {
     Lpf,
     Delay,
     Flanger,
+    Vulture,
 }
 
-pub const LIST: [PluginKind; 3] = [PluginKind::Lpf, PluginKind::Delay, PluginKind::Flanger];
+pub const LIST: [PluginKind; 4] = [
+    PluginKind::Lpf,
+    PluginKind::Delay,
+    PluginKind::Flanger,
+    PluginKind::Vulture,
+];
 
 impl PluginKind {
     pub fn name(self) -> &'static str {
@@ -28,6 +36,7 @@ impl PluginKind {
             Self::Lpf => "lpf",
             Self::Delay => "delay",
             Self::Flanger => "flanger",
+            Self::Vulture => "vulture",
         }
     }
 }
@@ -37,18 +46,21 @@ pub enum Plugin {
     Lpf(LpfPlugin),
     Delay(DelayPlugin),
     Flanger(FlangerPlugin),
+    Vulture(VulturePlugin),
 }
 
 pub enum PluginUi {
     Lpf(LpfPluginUi),
     Delay(DelayPluginUi),
     Flanger(FlangerPluginUi),
+    Vulture,
 }
 
 pub enum PluginState {
     Lpf(LpfPluginState),
     Delay(DelayPluginState),
     Flanger(FlangerPluginState),
+    Vulture(VulturePluginState),
 }
 
 impl Plugin {
@@ -57,6 +69,7 @@ impl Plugin {
             PluginKind::Lpf => Self::Lpf(LpfPlugin::new()),
             PluginKind::Delay => Self::Delay(DelayPlugin::new()),
             PluginKind::Flanger => Self::Flanger(FlangerPlugin::new()),
+            PluginKind::Vulture => Self::Vulture(VulturePlugin::new()),
         }
     }
 
@@ -65,6 +78,7 @@ impl Plugin {
             Self::Lpf(..) => PluginKind::Lpf,
             Self::Delay(..) => PluginKind::Delay,
             Self::Flanger(..) => PluginKind::Flanger,
+            Self::Vulture(..) => PluginKind::Vulture,
         }
     }
 
@@ -73,6 +87,7 @@ impl Plugin {
             Self::Lpf(plugin) => PluginState::Lpf(plugin.new_state()),
             Self::Delay(plugin) => PluginState::Delay(plugin.new_state()),
             Self::Flanger(plugin) => PluginState::Flanger(plugin.new_state()),
+            Self::Vulture(_) => PluginState::Vulture(VulturePluginState::default()),
         }
     }
 
@@ -81,6 +96,7 @@ impl Plugin {
             (Self::Lpf(plugin), PluginState::Lpf(state)) => plugin.process(state, ctx, buf),
             (Self::Delay(plugin), PluginState::Delay(state)) => plugin.process(state, ctx, buf),
             (Self::Flanger(plugin), PluginState::Flanger(state)) => plugin.process(state, ctx, buf),
+            (Self::Vulture(plugin), PluginState::Vulture(state)) => plugin.process(state, ctx, buf),
             _ => unreachable!("a plugin's state is created from that plugin"),
         }
     }
@@ -90,6 +106,7 @@ impl Plugin {
             Self::Lpf(_) => PluginUi::Lpf(LpfPluginUi::new()),
             Self::Delay(_) => PluginUi::Delay(DelayPluginUi::new()),
             Self::Flanger(_) => PluginUi::Flanger(FlangerPluginUi::new()),
+            Self::Vulture(_) => PluginUi::Vulture,
         }
     }
 }
@@ -100,6 +117,7 @@ impl PluginUi {
             (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.handle_input(plugin, input),
             (Self::Delay(ui), Plugin::Delay(plugin)) => ui.handle_input(plugin, input),
             (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.handle_input(plugin, input),
+            (Self::Vulture, Plugin::Vulture(plugin)) => plugin.handle_input(input),
             _ => Action::GoBack,
         }
     }
@@ -109,6 +127,7 @@ impl PluginUi {
             (Self::Lpf(ui), Plugin::Lpf(plugin)) => ui.render(plugin, d),
             (Self::Delay(ui), Plugin::Delay(plugin)) => ui.render(plugin, d),
             (Self::Flanger(ui), Plugin::Flanger(plugin)) => ui.render(plugin, d),
+            (Self::Vulture, Plugin::Vulture(plugin)) => plugin.render(d),
             _ => {}
         }
     }
