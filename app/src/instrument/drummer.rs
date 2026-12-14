@@ -114,10 +114,7 @@ impl Drummer {
                 (SNARE, &[4, 7, 9, 12, 15]),
                 (RIDE, &[0, 2, 4, 6, 8, 10, 12, 14]),
             ],
-            (Style::Jersey, _) => &[
-                (KICK, &[0, 4, 8, 11, 14]),
-                // (SNARE, &[4, 12]),
-            ],
+            (Style::Jersey, _) => &[(KICK, &[0, 4, 8, 11, 14])],
             (Style::Phonk, 0) => &[(KICK, &[0]), (SIDE_STICK, &[3, 6, 12])],
             (Style::Phonk, _) => &[(SIDE_STICK, &[3, 6, 12])],
         };
@@ -218,11 +215,8 @@ impl Drummer {
                 ],
             };
             let earliest = 12.0 - 4.0 * self.fills;
-            let options: Vec<_> = fills
-                .iter()
-                .filter(|(start, _)| *start as f32 >= earliest)
-                .collect();
-            let (start, hits) = options[rng.below(options.len())];
+            let options = fills.iter().filter(|(start, _)| *start as f32 >= earliest);
+            let (start, hits) = options.clone().nth(rng.below(options.count())).unwrap();
             bar[start * STEP..].fill(0);
             for (pad, steps) in *hits {
                 for step in *steps {
