@@ -17,7 +17,7 @@ enum Mode {
 }
 
 #[derive(Clone, PartialEq)]
-pub struct VulturePlugin {
+pub struct BlackbirdPlugin {
     drive: Param,
     bias: Param,
     mode: Mode,
@@ -25,14 +25,14 @@ pub struct VulturePlugin {
 }
 
 #[derive(Default)]
-pub struct VulturePluginState {
+pub struct BlackbirdPluginState {
     previous: f32,
     z1: f32,
     z2: f32,
     dc: f32,
 }
 
-impl VulturePlugin {
+impl BlackbirdPlugin {
     pub(super) fn new() -> Self {
         Self {
             drive: Param::new(12.0, 0.0, 24.0),
@@ -44,7 +44,7 @@ impl VulturePlugin {
 
     pub(super) fn process(
         &self,
-        state: &mut VulturePluginState,
+        state: &mut BlackbirdPluginState,
         ctx: &Context,
         buf: &mut [Sample],
     ) {
@@ -132,6 +132,6 @@ impl VulturePlugin {
         draw_text_centered(d, mode, 32, 96, 20, COLOR3);
         draw_text_centered(d, "type", 32, 116, 10, COLOR3);
         Knob::new(96.0, 96.0, COLOR4, "mix").render(d, &self.mix);
-        draw_text_centered(d, "VULTURE", 64, 64, 10, Color::WHITE);
+        draw_text_centered(d, "BLACKBIRD", 64, 64, 10, Color::WHITE);
     }
 }

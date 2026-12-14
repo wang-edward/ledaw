@@ -756,7 +756,10 @@ impl TrackUi {
                     if let Some(tex) = icons.get(kind) {
                         d.draw_texture(tex, x - 8, y - 8, Color::WHITE);
                     }
-                    let name = kind.name();
+                    let name = match kind {
+                        PluginKind::Blackbird => "bird",
+                        _ => kind.name(),
+                    };
                     let tw = crate::interface::measure_text(name, 10);
                     d.draw_text(name, x - tw / 2, y + 6, 10, Color::WHITE);
                     if i == self.active_plugin {
