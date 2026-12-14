@@ -51,6 +51,9 @@ impl Voice {
     }
 
     fn set_note_on(&mut self, note: u8) {
+        if self.adsr.stage == AdsrStage::Idle {
+            self.lpf = LpfState::default();
+        }
         self.note_state = NoteState::On(note);
         self.osc.reset_phase();
         self.osc.freq = note_to_freq(note);
