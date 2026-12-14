@@ -230,7 +230,9 @@ impl Drummer {
     pub fn process(&self, state: &mut DrummerState, ctx: &Context, out: &mut [Sample]) {
         let frames_per_tick = 60.0 * ctx.sample_rate as f64 / (ctx.bpm as f64 * BEAT as f64);
         let frames_per_bar = TICKS as f64 * frames_per_tick;
-        state.bar = None;
+        if let (Some((note, _)), Some(bar)) = (state.held, state.bar) {
+            *state.hits = self.generate(note, bar);
+        }
         for o in out.iter_mut() {
             if let Some((note, elapsed)) = &mut state.held {
                 let bar = (*elapsed as f64 / frames_per_bar) as u64;
