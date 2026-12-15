@@ -61,7 +61,7 @@ fn main() {
                 }],
             }),
             Track::new(TrackSource::Instrument {
-                instrument: Instrument::new(InstrumentKind::Juno),
+                instrument: Instrument::new(InstrumentKind::June),
                 clips: vec![MidiClip {
                     start: 0,
                     length: beats_to_frames(16.0, tempo, sr),

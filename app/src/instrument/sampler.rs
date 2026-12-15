@@ -6,6 +6,7 @@ use raylib::prelude::*;
 use crate::audio::{AudioBuffer, Context, Sample};
 use crate::input::{Input, Key};
 use crate::interface::draw_list;
+use crate::midi::Frame;
 use crate::ui::Action;
 
 const NUM_VOICES: usize = 8;
@@ -22,7 +23,7 @@ pub struct SamplerState {
 
 struct SamplerVoice {
     note: Option<u8>,
-    position: f32,
+    elapsed: f32,
 }
 
 impl Sampler {
@@ -47,16 +48,12 @@ impl Sampler {
             let sample_rate_ratio = self.sample.sample_rate / ctx.sample_rate;
             let increment = pitch_ratio * sample_rate_ratio;
 
-            let index = v.position.floor() as usize;
-            if index + 1 >= self.sample.samples.len() {
+            let Some(sample) = self.sample.read(v.elapsed * increment) else {
                 v.note = None;
                 continue;
-            }
-            let fraction = v.position.fract();
-
-            ans += self.sample.samples[index] * (1.0 - fraction)
-                + self.sample.samples[index + 1] * fraction;
-            v.position += increment;
+            };
+            ans += sample;
+            v.elapsed += 1.0;
         }
         ans
     }
@@ -68,12 +65,12 @@ impl Sampler {
 }
 
 impl SamplerState {
-    pub fn note_on(&mut self, note: u8) {
+    pub fn note_on(&mut self, note: u8, offset: Frame) {
         let Some(voice) = self.voices.iter_mut().find(|v| v.note.is_none()) else {
             return;
         };
         voice.note = Some(note);
-        voice.position = 0.0;
+        voice.elapsed = offset as f32;
     }
     pub fn note_off(&mut self, note: u8) {
         for v in &mut self.voices {
@@ -100,7 +97,7 @@ impl SamplerVoice {
     pub fn new() -> Self {
         SamplerVoice {
             note: None,
-            position: 0f32,
+            elapsed: 0.0,
         }
     }
 }
@@ -117,20 +114,24 @@ pub struct SamplerUi {
     selector_index: usize,
 }
 
+pub fn sample_files() -> Vec<PathBuf> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/samples");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "wav"))
+        .collect();
+    files.sort();
+    files
+}
+
 impl SamplerUi {
     pub fn new() -> Self {
-        // TODO do something better on hardware
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/samples");
-        let files = std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "wav"))
-            .collect();
         SamplerUi {
             screen: SamplerScreen::Overview,
-            files,
+            files: sample_files(),
             selector_index: 0,
         }
     }

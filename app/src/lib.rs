@@ -24,7 +24,7 @@ mod tests {
     use crate::audio::{AudioBuffer, Context};
     use crate::engine::Engine;
     use crate::input::{Input, Mods, POLL_KEYS};
-    use crate::instrument::juno::Juno;
+    use crate::instrument::june::June;
     use crate::instrument::sampler::Sampler;
     use crate::instrument::{Instrument, InstrumentKind};
     use crate::midi;
@@ -49,7 +49,7 @@ mod tests {
     #[test]
     fn synth_produces_finite_audio_and_releases() {
         let ctx = Context::new(SR, 120.0);
-        let synth = Juno::new();
+        let synth = June::new();
         let mut state = synth.new_state();
         let mut out = vec![0.0; BLOCK];
 
@@ -81,7 +81,7 @@ mod tests {
         let mut state = sampler.new_state();
         let mut out = vec![0.0; BLOCK];
 
-        state.note_on(60);
+        state.note_on(60, 0);
         let mut peak = 0.0f32;
         for _ in 0..400 {
             sampler.process(&mut state, &ctx, &mut out);
@@ -211,7 +211,7 @@ mod tests {
         use crate::midi::Note;
 
         let sampler = Sampler::new(AudioBuffer {
-            samples: vec![1.0; BLOCK * 8],
+            samples: vec![1.0; BLOCK * 32],
             sample_rate: SR,
         });
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
