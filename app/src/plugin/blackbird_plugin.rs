@@ -49,23 +49,25 @@ impl BlackbirdPlugin {
         buf: &mut [Sample],
     ) {
         let bias = self.bias.get();
-        let gain = 10.0_f32.powf(self.drive.get() / 20.0) * (1.0 + 0.8 * (-bias).max(0.0));
-        let threshold = 0.95 * bias.max(0.0).powi(3);
+        let push = (-bias).max(0.0);
+        let gain = 10.0_f32.powf(self.drive.get() / 20.0) * (1.0 + 0.8 * push);
+        let threshold = 0.95 * bias.max(0.0).powi(6);
         let offset = 0.43 - 0.22 * bias;
         let rest = offset.tanh();
-        let pivot = 0.65 * (0.4 - bias);
+        let skew = 0.5 * self.drive.get_norm().powi(2);
+        let pivot = 0.65 * (0.4 - bias) + 1.5 * push;
         let zero = (pivot * pivot + 0.0064).sqrt();
         let level = match self.mode {
-            Mode::T => 1.55,
-            Mode::P1 => 1.0 + 1.6 * threshold,
-            Mode::P2 => 2.0,
+            Mode::T => 1.4,
+            Mode::P1 => 0.88 + 1.4 * threshold,
+            Mode::P2 => 1.8 - pivot.clamp(0.0, 0.9),
         };
-        let trim = (level / gain.sqrt()).min(1.25);
+        let trim = (level / gain.sqrt()).min(1.0);
 
         const OVERSAMPLE: usize = 4;
         let rate = ctx.sample_rate * OVERSAMPLE as f32;
         let hp = 1.0 - (-TAU * 12.0 / ctx.sample_rate).exp();
-        let k = (PI * 7000.0 / rate).tan();
+        let k = (PI * 16000.0 / rate).tan();
         let d = 1.0 / (1.0 + SQRT_2 * k + k * k);
         let b0 = k * k * d;
         let a1 = 2.0 * (k * k - 1.0) * d;
@@ -83,7 +85,10 @@ impl BlackbirdPlugin {
                 }
                 let y = match self.mode {
                     Mode::T => (0.65 * x + offset).tanh() - rest,
-                    Mode::P1 => x / (1.0 + x.powi(4)).sqrt().sqrt(),
+                    Mode::P1 => {
+                        let y = x / (1.0 + x.powi(4)).sqrt().sqrt();
+                        y * (1.0 - skew * y)
+                    }
                     Mode::P2 => (((x + pivot).powi(2) + 0.0064).sqrt() - zero).tanh(),
                 };
                 let low = b0 * y + state.z1;
