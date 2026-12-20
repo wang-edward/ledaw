@@ -310,6 +310,34 @@ mod tests {
     }
 
     #[test]
+    fn delay_plugin_handles_one_second_at_96k() {
+        use crate::plugin::{Plugin, PluginKind};
+        use crate::project::{Id, PluginSlot};
+
+        let mut plugin = Plugin::new(PluginKind::Delay);
+        let mut ui = plugin.new_ui();
+        for _ in 0..10 {
+            ui.handle_input(&mut plugin, Input::Turn { knob: 0, delta: 1 });
+        }
+        let mut track = sampler_track();
+        track.plugins.push(PluginSlot {
+            id: Id::unique(),
+            plugin,
+        });
+        let (_session, mut engine) = Session::new(
+            Project {
+                bpm: 120.0,
+                tracks: vec![track],
+            },
+            96_000.0,
+        );
+
+        let mut out = vec![0.0; BLOCK];
+        engine.process_block(&mut out);
+        assert!(out.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
     fn beats_frames_round_trip() {
         let f = midi::beats_to_frames(4.0, 120.0, SR);
         let b = midi::frames_to_beats(f, 120.0, SR);
