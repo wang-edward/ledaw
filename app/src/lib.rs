@@ -247,6 +247,114 @@ mod tests {
     }
 
     #[test]
+    fn seeking_into_overlapping_notes_plays_one_voice() {
+        use crate::midi::Note;
+
+        let note = |start| Note {
+            start,
+            end: 4096,
+            note: 60,
+        };
+        let render = |start| {
+            let sampler = Sampler::new(AudioBuffer {
+                samples: vec![1.0; BLOCK * 32],
+                sample_rate: SR,
+            });
+            let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+                instrument: Instrument::Sampler(sampler),
+                clips: vec![MidiClip {
+                    start: 0,
+                    length: 4096,
+                    notes: vec![note(0), note(1024)],
+                }],
+            })]);
+            session.set_playhead(start);
+            session.toggle_play();
+            let mut out = vec![0.0; 4096 - start as usize];
+            for block in out.chunks_mut(BLOCK) {
+                engine.process_block(block);
+            }
+            out
+        };
+
+        let from_start = render(0);
+        assert!(from_start.iter().all(|sample| *sample == 1.0));
+        assert_eq!(render(2048)[0], from_start[2048]);
+    }
+
+    #[test]
+    fn seeking_into_overlapping_drummer_notes_keeps_the_latest() {
+        use crate::midi::Note;
+
+        let older = Note {
+            start: 0,
+            end: 192_000,
+            note: 62,
+        };
+        let latest = Note {
+            start: 30_000,
+            end: 192_000,
+            note: 60,
+        };
+        let render = |notes| {
+            let (mut session, mut engine) = session(vec![Track::new(TrackSource::Instrument {
+                instrument: Instrument::new(InstrumentKind::Drummer),
+                clips: vec![MidiClip {
+                    start: 0,
+                    length: 192_000,
+                    notes,
+                }],
+            })]);
+            session.set_playhead(40_000);
+            session.toggle_play();
+            let mut out = vec![0.0; SR as usize];
+            engine.process_block(&mut out);
+            out
+        };
+
+        assert!(render(vec![older, latest]) == render(vec![latest]));
+    }
+
+    #[test]
+    fn lpf_plugin_is_stable_at_24k() {
+        use crate::plugin::{Plugin, PluginKind};
+        use crate::project::{Id, PluginSlot};
+
+        let sample_rate = 24_000.0;
+        let mut plugin = Plugin::new(PluginKind::Lpf);
+        let mut ui = plugin.new_ui();
+        for _ in 0..5 {
+            ui.handle_input(&mut plugin, Input::Turn { knob: 2, delta: 1 });
+        }
+        let mut track = Track::new(TrackSource::Audio {
+            clips: vec![AudioClip::new(
+                0,
+                AudioBuffer {
+                    samples: (0..24_000)
+                        .map(|i| if i / 50 % 2 == 0 { 0.5 } else { -0.5 })
+                        .collect(),
+                    sample_rate,
+                },
+            )],
+        });
+        track.plugins.push(PluginSlot {
+            id: Id::unique(),
+            plugin,
+        });
+        let project = Project {
+            bpm: 120.0,
+            tracks: vec![track],
+        };
+        let (mut session, mut engine) = Session::new(project, sample_rate);
+        session.toggle_play();
+
+        let mut out = vec![0.0; 24_000];
+        engine.process_block(&mut out);
+        let peak = out.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+        assert!(peak < 10.0, "filter blew up: peak {peak}");
+    }
+
+    #[test]
     fn audio_clip_plays_only_while_transport_runs() {
         let audio = AudioBuffer::decode_wav(include_bytes!("../assets/samples/perfect.wav"));
         let (mut session, mut engine) = session(vec![Track::new(TrackSource::Audio {
