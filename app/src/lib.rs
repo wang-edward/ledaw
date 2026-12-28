@@ -75,6 +75,57 @@ mod tests {
     }
 
     #[test]
+    fn june_next_note_keeps_released_tail() {
+        let ctx = Context::new(SR, 120.0);
+        let synth = June::new();
+        let run = |notes: &[u8]| {
+            let mut state = synth.new_state();
+            let mut out = vec![0.0; 4800];
+            if notes.contains(&60) {
+                state.note_on(60);
+                synth.process(&mut state, &ctx, &mut out);
+                state.note_off(60);
+                synth.process(&mut state, &ctx, &mut out[..480]);
+            }
+            if notes.contains(&64) {
+                state.note_on(64);
+            }
+            synth.process(&mut state, &ctx, &mut out);
+            out
+        };
+        let both = run(&[60, 64]);
+        let tail = run(&[60]);
+        let next = run(&[64]);
+        let error = (0..both.len())
+            .map(|i| (both[i] - (tail[i] + next[i])).abs())
+            .fold(0.0, f32::max);
+        let tail_peak = tail.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(
+            error < 1e-4,
+            "a new note should leave the released note's tail (peak {tail_peak}) alone, off by up to {error}"
+        );
+    }
+
+    #[test]
+    fn sampler_voice_ends_after_2_pow_24_frames() {
+        let ctx = Context::new(SR, 120.0);
+        let sampler = Sampler::new(AudioBuffer {
+            samples: vec![1.0; (1 << 24) + 8],
+            sample_rate: SR,
+        });
+        let mut state = sampler.new_state();
+        let mut out = vec![0.0; BLOCK];
+
+        state.note_on(60, 1 << 24);
+        sampler.process(&mut state, &ctx, &mut out);
+        assert!(
+            out[16..].iter().all(|sample| *sample == 0.0),
+            "the sample ran out 8 frames in, but the voice is still playing {}",
+            out[BLOCK - 1]
+        );
+    }
+
+    #[test]
     fn sampler_produces_audio() {
         let ctx = Context::new(SR, 120.0);
         let sampler = Sampler::default();
